@@ -120,6 +120,92 @@ const LOAD_PATTERNS = {
   tres_quartos: {label:"3 cargas nos quartos (L/4)", short:"Três cargas iguais, a cada L/4 do vão.",          a:0.500, c:1.500, e:0.0500, cargaLabel:"Valor de cada carga concentrada"},
 };
 
+// posição de cada carga concentrada (fração do vão); a distribuída não tem posições
+const LOAD_POSITIONS = {
+  ponto_meio: [0.5],
+  dois_tercos: [1/3, 2/3],
+  tres_quartos: [0.25, 0.5, 0.75],
+};
+
+/* ---------------- sentido das cargas ----------------
+   sentidos: um +1 (para baixo) ou -1 (para cima) por carga; a distribuída tem um só.
+   Convenção: M > 0 traciona a mesa inferior; V > 0 é o cortante logo à direita do apoio A
+   em uma viga com carga para baixo; reação > 0 empurra a viga para cima. */
+
+function descreverSentidos(sentidos){
+  const nome = s => s>0 ? "para baixo" : "para cima";
+  if(sentidos.length === 1) return nome(sentidos[0]);
+  if(sentidos.every(s=>s===sentidos[0])) return `todas ${nome(sentidos[0])}`;
+  return sentidos.map((s,i)=>`carga ${i+1} ${nome(s)}`).join(", ");
+}
+
+// Trechos entre cargas, para uma carga unitária (P = 1, L = 1) com os sentidos dados.
+// Em cada trecho: V(x) = V0 − q·(x − x0)   e   M(x) = M0 + V0·(x − x0) − q·(x − x0)²/2
+function trechosUnitarios(tipo, sentidos){
+  if(tipo === "uniforme"){
+    const s = sentidos[0];
+    return [{x0:0, x1:1, V0:s/2, M0:0, q:s}];
+  }
+  const pos = LOAD_POSITIONS[tipo];
+  let V = pos.reduce((soma,t,i)=>soma + sentidos[i]*(1-t), 0), M = 0, x = 0;
+  const trechos = [];
+  [...pos, 1].forEach((x1,i)=>{
+    trechos.push({x0:x, x1, V0:V, M0:M, q:0});
+    M += V*(x1-x); x = x1;
+    if(i < pos.length) V -= sentidos[i];
+  });
+  return trechos;
+}
+
+// flecha (positiva para baixo) em ξ = x/L, em múltiplos de P·L³/(E·I)
+function flechaUnitaria(tipo, sentidos, xi){
+  if(tipo === "uniforme") return sentidos[0]*(xi - 2*xi**3 + xi**4)/24;
+  return LOAD_POSITIONS[tipo].reduce((soma,t,i)=>{
+    const b = xi <= t ? 1-t : t, x = xi <= t ? xi : 1-xi;
+    return soma + sentidos[i]*b*x*(1 - b*b - x*x)/6;
+  }, 0);
+}
+
+// Coeficientes a, c, e da combinação. Com todas as cargas no mesmo sentido valem os do
+// catálogo; com sentidos misturados saem dos próprios diagramas.
+function padraoDeCarga(tipo, sentidos){
+  const base = LOAD_PATTERNS[tipo];
+  const s = sentidos || (LOAD_POSITIONS[tipo] || [0.5]).map(()=>1);
+  const iguais = s.every(v=>v===s[0]);
+  const trechos = trechosUnitarios(tipo, s);
+  const pat = {...base, sentidos:s, trechos, paraBaixo: iguais && s[0] > 0, misto: !iguais,
+    RA: trechos[0].V0, RB: s.reduce((x,v)=>x+v, 0) - trechos[0].V0};
+  if(!pat.paraBaixo) pat.label = `${base.label} — ${descreverSentidos(s)}`;
+  if(pat.misto){
+    pat.a = Math.max(...trechos.map(t=>Math.abs(t.M0)));
+    pat.c = Math.max(...trechos.map(t=>Math.abs(t.V0)));
+    pat.e = 0;
+    for(let i=1;i<1000;i++) pat.e = Math.max(pat.e, Math.abs(flechaUnitaria(tipo, s, i/1000)));
+  }
+  return pat;
+}
+
+// Soma, seção a seção, o peso próprio (sempre para baixo) com a carga aplicada e acha onde
+// |M| e |V| são máximos: com carga para cima os dois podem se aliviar.
+function combinarEsforcos(pat, P, L, pp){
+  const Mpp = x => pp*x*(L-x)/2, Vpp = x => pp*(L/2 - x);
+  let m = null, v = null, Mmin = 0;
+  pat.trechos.forEach(t=>{
+    const x0 = t.x0*L, x1 = t.x1*L, V0 = t.V0*P, M0 = t.M0*P*L, q = t.q*P/L;
+    const Vext = x => V0 - q*(x-x0), Mext = x => M0 + V0*(x-x0) - q*(x-x0)**2/2;
+    const secoes = [x0, x1];
+    const xv = x0 + (V0 + Vpp(x0))/(q + pp);          // onde V = 0 (pico da parábola)
+    if(xv > x0 && xv < x1) secoes.push(xv);
+    secoes.forEach(x=>{
+      const M = Mpp(x) + Mext(x), V = Vpp(x) + Vext(x);
+      Mmin = Math.min(Mmin, M);
+      if(!m || Math.abs(M) > Math.abs(m.total) + 1e-9) m = {x, pp:Mpp(x), ext:Mext(x), total:M};
+      if(!v || Math.abs(V) > Math.abs(v.total) + 1e-9) v = {x, pp:Vpp(x), ext:Vext(x), total:V};
+    });
+  });
+  return {m, v, Mmin, RA: pat.RA*P + pp*L/2, RB: pat.RB*P + pp*L/2};
+}
+
 function buildPerfis(){
   return PERFIS_RAW.map(row=>{
     const o={};
@@ -158,8 +244,8 @@ function vrdDetalhado(perfil){
   return {dCm,twCm,Aw,Vpl,Vrd};
 }
 
-function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf){
-  const pat = LOAD_PATTERNS[tipo];
+function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf, sentidos){
+  const pat = padraoDeCarga(tipo, sentidos);
   const Lcm = vaoM*100.0;
   const ppTfm = perfil.massa/1000.0;
   const cargaVar = (cargaVariavelTf==null) ? cargaUtilTf : cargaVariavelTf;
@@ -170,13 +256,17 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
   const MrdCat = perfil.mrdCat;
   const VrdCat = perfil.qvrdCat/2.0;
 
-  const Mpp = ppTfm*vaoM*vaoM/8.0;
-  const Mutil = pat.a*cargaUtilTf*vaoM;
-  const Msd = Mpp + Mutil;
+  // tudo para baixo: os máximos coincidem (meio do vão e apoio) e basta somar.
+  // Com alguma carga para cima, comb guarda a seção que governa e cada parcela com sinal.
+  const comb = pat.paraBaixo ? null : combinarEsforcos(pat, cargaUtilTf, vaoM, ppTfm);
 
-  const Vpp = ppTfm*vaoM/2.0;
-  const Vutil = pat.c*cargaUtilTf;
-  const Vsd = Vpp + Vutil;
+  const Mpp = comb ? comb.m.pp : ppTfm*vaoM*vaoM/8.0;
+  const Mutil = comb ? comb.m.ext : pat.a*cargaUtilTf*vaoM;
+  const Msd = Math.abs(Mpp + Mutil);
+
+  const Vpp = comb ? comb.v.pp : ppTfm*vaoM/2.0;
+  const Vutil = comb ? comb.v.ext : pat.c*cargaUtilTf;
+  const Vsd = Math.abs(Vpp + Vutil);
 
   const okMomento = Msd <= Mrd;
   const okCortante = Vsd <= Vrd;
@@ -192,14 +282,14 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
   const lpDet = lpDetalhado(perfil);
   const avisoFlt = LbMEff > lpDet.Lp_m;
 
-  return {perfil, tipo, pat, vaoM, Lcm, ppTfm, cargaUtilTf, cargaVar, limiteFlechaFrac,
+  return {perfil, tipo, pat, comb, vaoM, Lcm, ppTfm, cargaUtilTf, cargaVar, limiteFlechaFrac,
     mrdDet, vrdDet, lpDet, Mpp, Mutil, Msd, Vpp, Vutil, Vsd, Mrd, Vrd, MrdCat, VrdCat,
     flechaCm, flechaLimCm, Lp:lpDet.Lp_m, LbM:LbMEff,
     okMomento, okCortante, okFlecha, avisoFlt, ok: okMomento && okCortante && okFlecha};
 }
 
-function recomendar(vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf){
-  const resultados = PERFIS.map(p=>verificarPerfil(p, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf));
+function recomendar(vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf, sentidos){
+  const resultados = PERFIS.map(p=>verificarPerfil(p, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf, sentidos));
   const adequados = resultados.filter(r=>r.ok);
   adequados.sort((a,b)=>a.perfil.massa-b.perfil.massa);
   return adequados;
@@ -325,6 +415,7 @@ const els = {
   lb: document.getElementById("lb"), lbRange: document.getElementById("lbRange"),
   flecha: document.getElementById("flecha"),
   loadHelp: document.getElementById("loadHelp"),
+  sentidoGrid: document.getElementById("sentidoGrid"),
   cards: document.getElementById("cards"),
   resMeta: document.getElementById("resMeta"),
   moreBtn: document.getElementById("moreBtn"),
@@ -394,27 +485,37 @@ loadGrid.addEventListener("change", ()=>{
   const pat = LOAD_PATTERNS[tipo];
   els.cargaLabel.textContent = pat.cargaLabel + " (kN)";
   els.loadHelp.textContent = pat.short;
+  montarSentidos(tipo);
+  recalc();
+});
+
+// sentido escolhido para cada carga, guardado por tipo de carregamento
+const sentidosPorTipo = {uniforme:[1], ponto_meio:[1], dois_tercos:[1,1], tres_quartos:[1,1,1]};
+const NOMES_POSICAO = {ponto_meio:["L/2"], dois_tercos:["L/3","2L/3"], tres_quartos:["L/4","L/2","3L/4"]};
+
+function montarSentidos(tipo){
+  const pos = NOMES_POSICAO[tipo];
+  els.sentidoGrid.innerHTML = sentidosPorTipo[tipo].map((s,i)=>{
+    const nome = !pos ? "Carga distribuída" : pos.length === 1 ? `Carga em ${pos[0]}` : `Carga ${i+1} (${pos[i]})`;
+    const opcao = (v, seta, texto)=>
+      `<label class="sentido-opt"><input type="radio" name="sentido${i}" data-carga="${i}" value="${v}"${s===v ? " checked" : ""}><span><b aria-hidden="true">${seta}</b> ${texto}</span></label>`;
+    return `<div class="sentido-row" role="radiogroup" aria-label="Sentido: ${nome}"><span class="sentido-nome">${nome}</span>${opcao(1,"↓","Baixo")}${opcao(-1,"↑","Cima")}</div>`;
+  }).join("");
+}
+els.sentidoGrid.addEventListener("change", ev=>{
+  const tipo = document.querySelector('input[name="tipo"]:checked').value;
+  sentidosPorTipo[tipo][Number(ev.target.dataset.carga)] = Number(ev.target.value);
   recalc();
 });
 
 function fmt(v, d=2){ return v.toLocaleString("pt-BR", {minimumFractionDigits:d, maximumFractionDigits:d}); }
 
-const MOMENT_SHAPES = {
-  ponto_meio:   [[0,0],[0.5,1],[1,0]],
-  dois_tercos:  [[0,0],[1/3,1],[2/3,1],[1,0]],
-  tres_quartos: [[0,0],[0.25,0.75],[0.5,1],[0.75,0.75],[1,0]],
-};
-const LOAD_POSITIONS = {
-  ponto_meio: [0.5],
-  dois_tercos: [1/3, 2/3],
-  tres_quartos: [0.25, 0.5, 0.75],
-};
-// segmentos [t0, t1, nível] do diagrama de cortante, nível normalizado pela reação R (V/R)
-const SHEAR_SEGMENTS = {
-  ponto_meio:   [[0,0.5,1],[0.5,1,-1]],
-  dois_tercos:  [[0,1/3,1],[1/3,2/3,0],[2/3,1,-1]],
-  tres_quartos: [[0,0.25,1],[0.25,0.5,1/3],[0.5,0.75,-1/3],[0.75,1,-1]],
-};
+// valor com sinal tipográfico (− em vez de hífen); +0/−0 sai sem sinal
+function fmtSinal(v, d=2){
+  const t = fmt(Math.abs(v), d);
+  return Number(Math.abs(v).toFixed(d)) === 0 ? t : (v<0 ? "−" : "+") + t;
+}
+function fmtNeg(v, d=2){ return fmtSinal(v, d).replace("+", ""); }
 
 function dimV(x, y1, y2, label){
   // linha de cota vertical, com setas nas pontas e rótulo girado ao lado
@@ -553,12 +654,18 @@ function buildColumnDiagram(LxM, LyM, Kx, Ky, cargaKN){
   return `<svg viewBox="0 0 600 ${viewH}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
 }
 
-function buildDiagram(tipo, vaoM, cargaKN){
-  const pat = LOAD_PATTERNS[tipo];
+function buildDiagram(tipo, vaoM, cargaKN, sentidos){
+  const pat = padraoDeCarga(tipo, sentidos);
   const X0 = 50, X1 = 590, Ybeam = 70;
   const xAt = t => X0 + t*(X1-X0);
-  const R_kN = pat.c * cargaKN;
-  const Mmax_kNm = pat.a * cargaKN * vaoM;
+  // extremos da carga aplicada (P = 1, L = 1), já com o sinal de cada sentido
+  const ts = pat.trechos;
+  const vs = ts.flatMap(t=>[t.V0, t.V0 - t.q*(t.x1-t.x0)]);
+  const ms = tipo === "uniforme" ? [0, pat.sentidos[0]*pat.a] : ts.map(t=>t.M0);
+  const vMax = Math.max(...vs, 0), vMin = Math.min(...vs, 0);
+  const mMax = Math.max(...ms, 0), mMin = Math.min(...ms, 0);
+  // com todas no mesmo sentido usa o coeficiente a do catálogo, igual ao memorial
+  const M_kNm = m => (pat.misto ? m : Math.sign(m)*pat.a) * cargaKN * vaoM;
 
   let s = "";
 
@@ -574,30 +681,42 @@ function buildDiagram(tipo, vaoM, cargaKN){
 
   // applied load
   const loadTop = 14, loadBottom = Ybeam-2;
+  // ponta da seta: na viga (para baixo) ou no alto (para cima)
+  const ponta = (x, s, larg, alt)=>{
+    const y = s>0 ? loadBottom : loadTop;
+    return `<path class="dg-load" d="M${x-larg},${y-s*alt} L${x},${y} L${x+larg},${y-s*alt} Z"/>`;
+  };
   if(tipo === "uniforme"){
     s += `<line class="dg-load" x1="${X0}" y1="${loadTop}" x2="${X1}" y2="${loadTop}" stroke-width="1.5"/>`;
     for(let i=0;i<=10;i++){
       const x = xAt(i/10);
       s += `<line class="dg-load" x1="${x}" y1="${loadTop}" x2="${x}" y2="${loadBottom}" stroke-width="1.5"/>`;
-      s += `<path class="dg-load" d="M${x-3.5},${loadBottom-6} L${x},${loadBottom} L${x+3.5},${loadBottom-6} Z"/>`;
+      s += ponta(x, pat.sentidos[0], 3.5, 6);
     }
     const q = cargaKN/vaoM;
     s += `<text class="dg-label accent" x="${(X0+X1)/2}" y="${loadTop-5}" text-anchor="middle" font-size="13">q = ${fmt(q,2)} kN/m (P = ${fmt(cargaKN,2)} kN)</text>`;
   } else {
-    LOAD_POSITIONS[tipo].forEach(t=>{
+    LOAD_POSITIONS[tipo].forEach((t,i)=>{
       const x = xAt(t);
       s += `<line class="dg-load" x1="${x}" y1="${loadTop}" x2="${x}" y2="${loadBottom}" stroke-width="2.5"/>`;
-      s += `<path class="dg-load" d="M${x-4.5},${loadBottom-8} L${x},${loadBottom} L${x+4.5},${loadBottom-8} Z"/>`;
+      s += ponta(x, pat.sentidos[i], 4.5, 8);
       s += `<text class="dg-label accent" x="${x}" y="${loadTop-5}" text-anchor="middle" font-size="12">${fmt(cargaKN,1)} kN</text>`;
     });
   }
 
   // reactions
   const reacBottom = Ybeam+48, reacTop = Ybeam+22;
-  [X0, X1].forEach(x=>{
+  [[X0, pat.RA], [X1, pat.RB]].forEach(([x, coef])=>{
+    const R = coef*cargaKN;
+    if(Math.abs(coef) < 1e-9){
+      s += `<text class="dg-label good" x="${x}" y="${reacBottom+16}" text-anchor="middle" font-size="12.5">R = 0</text>`;
+      return;
+    }
+    // reação negativa: o apoio puxa a viga para baixo
+    const yp = R<0 ? reacBottom : reacTop, d = R<0 ? -8 : 8;
     s += `<line class="dg-reaction" x1="${x}" y1="${reacBottom}" x2="${x}" y2="${reacTop}" stroke-width="2.5"/>`;
-    s += `<path class="dg-reaction" d="M${x-4.5},${reacTop+8} L${x},${reacTop} L${x+4.5},${reacTop+8} Z"/>`;
-    s += `<text class="dg-label good" x="${x}" y="${reacBottom+16}" text-anchor="middle" font-size="12.5">R = ${fmt(R_kN,2)} kN</text>`;
+    s += `<path class="dg-reaction" d="M${x-4.5},${yp+d} L${x},${yp} L${x+4.5},${yp+d} Z"/>`;
+    s += `<text class="dg-label good" x="${x}" y="${reacBottom+16}" text-anchor="middle" font-size="12.5">R = ${fmtNeg(R,2)} kN</text>`;
   });
 
   // span dimension
@@ -613,49 +732,32 @@ function buildDiagram(tipo, vaoM, cargaKN){
   const axisV = 226, depthV = 36;
   s += `<text class="dg-label muted" x="${X0}" y="${axisV-depthV-10}" font-size="11.5">Força cortante (V)</text>`;
   s += `<line class="dg-dim" x1="${X0}" y1="${axisV}" x2="${X1}" y2="${axisV}" stroke-width="1" stroke-dasharray="3,3"/>`;
-  let pathV;
-  if(tipo === "uniforme"){
-    pathV = `M${X0},${axisV-depthV} L${X1},${axisV+depthV} L${X1},${axisV} L${X0},${axisV} Z`;
-    s += `<path class="dg-shear-fill" d="${pathV}"/>`;
-    s += `<path class="dg-shear-line" d="M${X0},${axisV-depthV} L${X1},${axisV+depthV}" stroke-width="2"/>`;
-  } else {
-    const segs = SHEAR_SEGMENTS[tipo];
-    let d = `M${xAt(segs[0][0])},${axisV-segs[0][2]*depthV}`;
-    let line = d;
-    segs.forEach(([t0,t1,level],i)=>{
-      const y = axisV - level*depthV;
-      d += ` L${xAt(t1)},${y}`;
-      line += ` L${xAt(t1)},${y}`;
-      if(i<segs.length-1){
-        const yNext = axisV - segs[i+1][2]*depthV;
-        d += ` L${xAt(t1)},${yNext}`;
-        line += ` L${xAt(t1)},${yNext}`;
-      }
-    });
-    d += ` L${X1},${axisV} L${X0},${axisV} Z`;
-    pathV = d;
-    s += `<path class="dg-shear-fill" d="${pathV}"/>`;
-    s += `<path class="dg-shear-line" d="${line}" stroke-width="2"/>`;
-  }
-  s += `<text class="dg-label oxide" x="${X1}" y="${axisV-depthV-10}" text-anchor="end" font-size="12.5" font-weight="600">V variando entre +${fmt(R_kN,2)} e −${fmt(R_kN,2)} kN</text>`;
+  const escV = depthV/Math.max(vMax, -vMin);
+  const linhaV = "M" + ts.map(t=>
+    `${xAt(t.x0)},${axisV-t.V0*escV} L${xAt(t.x1)},${axisV-(t.V0-t.q*(t.x1-t.x0))*escV}`).join(" L");
+  s += `<path class="dg-shear-fill" d="${linhaV} L${X1},${axisV} L${X0},${axisV} Z"/>`;
+  s += `<path class="dg-shear-line" d="${linhaV}" stroke-width="2"/>`;
+  const faixaV = `entre ${fmtSinal(vMax*cargaKN,2)} e ${fmtSinal(vMin*cargaKN,2)} kN`;
+  s += `<text class="dg-label oxide" x="${X1}" y="${axisV-depthV-10}" text-anchor="end" font-size="12.5" font-weight="600">V variando ${faixaV}</text>`;
 
-  // bending moment diagram
-  const axisY = axisV + depthV + 48, depth = 62;
-  s += `<text class="dg-label muted" x="${X0}" y="${axisY-8}" font-size="11.5">Momento fletor (M)</text>`;
+  // bending moment diagram (positivo desenhado para baixo, do lado tracionado)
+  const escM = 62/Math.max(mMax, -mMin);
+  const acima = -mMin*escM, depth = mMax*escM;
+  const tituloM = axisV + depthV + 40, axisY = tituloM + 8 + acima;
+  s += `<text class="dg-label muted" x="${X0}" y="${tituloM}" font-size="11.5">Momento fletor (M)</text>`;
   s += `<line class="dg-dim" x1="${X0}" y1="${axisY}" x2="${X1}" y2="${axisY}" stroke-width="1" stroke-dasharray="3,3"/>`;
-  let path;
-  if(tipo === "uniforme"){
-    path = `M${X0},${axisY} Q${mid},${axisY+2*depth} ${X1},${axisY} Z`;
-  } else {
-    const pts = MOMENT_SHAPES[tipo].map(([t,f])=>`${xAt(t)},${axisY+f*depth}`);
-    path = `M${X0},${axisY} L${pts.join(" L")} L${X1},${axisY} Z`;
-  }
+  const path = tipo === "uniforme"
+    ? `M${X0},${axisY} Q${mid},${axisY+2*(depth-acima)} ${X1},${axisY} Z`
+    : `M${ts.map(t=>`${xAt(t.x0)},${axisY+t.M0*escM}`).join(" L")} L${X1},${axisY} Z`;
   s += `<path class="dg-moment-fill" d="${path}"/>`;
   s += `<path class="dg-moment-line" d="${path}" stroke-width="2"/>`;
-  s += `<text class="dg-label accent" x="${mid}" y="${axisY+depth+20}" text-anchor="middle" font-size="13" font-weight="600">M_max = ${fmt(Mmax_kNm,2)} kN·m</text>`;
+  const rotulosM = [];
+  if(mMax > 1e-9 || mMin > -1e-9) rotulosM.push(`M_max = ${fmt(M_kNm(mMax),2)} kN·m`);
+  if(mMin < -1e-9) rotulosM.push(`M_min = ${fmtNeg(M_kNm(mMin),2)} kN·m`);
+  s += `<text class="dg-label accent" x="${mid}" y="${axisY+depth+20}" text-anchor="middle" font-size="13" font-weight="600">${rotulosM.join("   ·   ")}</text>`;
 
   const viewH = axisY + depth + 40;
-  const desc = `Diagrama da viga biapoiada, ${pat.label.toLowerCase()}, vão L = ${fmt(vaoM,2)} m, carga ${fmt(cargaKN,2)} kN. Reação em cada apoio R = ${fmt(R_kN,2)} kN; força cortante entre +${fmt(R_kN,2)} e −${fmt(R_kN,2)} kN; momento fletor máximo ${fmt(Mmax_kNm,2)} kN·m.`;
+  const desc = `Diagrama da viga biapoiada, ${pat.label.toLowerCase()}, vão L = ${fmt(vaoM,2)} m, carga ${fmt(cargaKN,2)} kN. Reações nos apoios: ${fmtNeg(pat.RA*cargaKN,2)} kN à esquerda e ${fmtNeg(pat.RB*cargaKN,2)} kN à direita; força cortante ${faixaV}; momento fletor: ${rotulosM.join(" e ").replace(/M_max/,"máximo").replace(/M_min/,"mínimo")}.`;
   return `<svg viewBox="0 0 640 ${viewH}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
 }
 
@@ -682,6 +784,78 @@ function okBadge(okBool){
 
 /* ---------------- modelo: viga (flexão) ---------------- */
 
+// Esforços quando há carga para cima: as parcelas entram com sinal, na seção que governa.
+function passosEsforcosComSentido(r){
+  const {m, v, RA, RB} = r.comb, pat = r.pat, P = r.cargaUtilTf, L = r.vaoM;
+  const dist = r.tipo === "uniforme";
+  const pos = LOAD_POSITIONS[r.tipo] || [];
+  const ate = x => pos.map((t,i)=>({a:t*L, s:pat.sentidos[i]})).filter(c=>c.a < x - 1e-9);
+  const sinal = s => s<0 ? "+" : "−";
+  const Ra = pat.RA*P;
+  // trecho do cortante: V antes da carga quando a seção coincide com ela
+  const somaV = (v.ext - Ra);
+  const num = (x, d=4) => x<0 ? `(${fmtNeg(x,d)})` : fmt(x,d);
+  const passos = [
+    {id:"RA", t:"Reações da carga aplicada (sem peso próprio)",
+     f: dist ? "R_A = R_B = s · P / 2" : "R_A = Σ s_i·P·(L − a_i)/L      R_B = Σ s_i·P − R_A",
+     s: dist ? `R_A = ${fmtSinal(pat.sentidos[0],0)} × ${fmt(P,4)} / 2`
+       : `R_A = ${pos.map((t,i)=>`${fmtSinal(pat.sentidos[i]*P,4)}×${fmt(1-t,3)}`).join(" ")}`,
+     r:`R_A = ${fmtNeg(Ra,4)} tf     R_B = ${fmtNeg(pat.RB*P,4)} tf`,
+     n:"s = +1 para carga para baixo e −1 para carga para cima. Reação positiva empurra a viga para cima; negativa puxa a viga para baixo."},
+    {id:"Mpp", t:"Momento do peso próprio na seção que governa",
+     f:"M_pp(x) = p_p · x · (L − x) / 2",
+     s:`M_pp = ${fmt(r.ppTfm,4)} × ${fmt(m.x,3)} × (${fmt(L,2)} − ${fmt(m.x,3)}) / 2`,
+     r:`M_pp = ${fmt(m.pp,4)} tf·m   em x = ${fmt(m.x,3)} m`,
+     n:"O peso próprio age sempre para baixo. A seção x, medida a partir do apoio esquerdo, é aquela em que o momento total (peso próprio + cargas) tem o maior valor absoluto."},
+    {id:"Mext", t:"Momento da carga aplicada na mesma seção",
+     f: dist ? "M_ext(x) = s · P · x · (L − x) / (2·L)" : "M_ext(x) = R_A·x − Σ s_i·P·(x − a_i),   só cargas à esquerda de x",
+     s: dist ? `M_ext = ${fmtSinal(pat.sentidos[0],0)} × ${fmt(P,4)} × ${fmt(m.x,3)} × (${fmt(L,2)} − ${fmt(m.x,3)}) / (2 × ${fmt(L,2)})`
+       : `M_ext = ${num(Ra)}×${fmt(m.x,3)}` + ate(m.x).map(c=>` ${sinal(c.s)} ${fmt(P,4)}×(${fmt(m.x,3)} − ${fmt(c.a,3)})`).join(""),
+     r:`M_ext = ${fmtNeg(m.ext,4)} tf·m`,
+     n:"Momento positivo traciona a mesa inferior; negativo traciona a superior."},
+    {id:"Msd", t:"Momento fletor solicitante total",
+     f:"M_sd = |M_pp + M_ext|",
+     s:`M_sd = |${fmt(m.pp,4)} + ${num(m.ext)}|`,
+     r:`M_sd = ${fmt(r.Msd,3)} tf·m = ${fmt(r.Msd*KN_PER_TF,2)} kN·m`,
+     n:"Valor de serviço, com todas as cargas atuando ao mesmo tempo. Se alguma delas puder faltar, verifique também a viga sem ela: uma carga para cima alivia as que agem para baixo."},
+    {id:"Vpp", t:"Cortante do peso próprio na seção que governa",
+     f:"V_pp(x) = p_p · (L/2 − x)",
+     s:`V_pp = ${fmt(r.ppTfm,4)} × (${fmt(L,2)}/2 − ${fmt(v.x,3)})`,
+     r:`V_pp = ${fmtNeg(v.pp,4)} tf   em x = ${fmt(v.x,3)} m`,
+     n:"Seção em que o cortante total tem o maior valor absoluto. Com cargas em sentidos opostos ela pode estar dentro do vão, e não no apoio."},
+    {id:"Vext", t:"Cortante da carga aplicada na mesma seção",
+     f: dist ? "V_ext(x) = R_A − s·P·x/L" : "V_ext(x) = R_A − Σ s_i·P   (cargas já passadas)",
+     s:`V_ext = ${num(Ra)} − ${num(-somaV)}`,
+     r:`V_ext = ${fmtNeg(v.ext,4)} tf`},
+    {id:"Vsd", t:"Força cortante solicitante",
+     f:"V_sd = |V_pp + V_ext|",
+     s:`V_sd = |${num(v.pp)} + ${num(v.ext)}|`,
+     r:`V_sd = ${fmt(r.Vsd,3)} tf = ${fmt(r.Vsd*KN_PER_TF,2)} kN`},
+    {id:"Rtot", t:"Reações totais, com o peso próprio",
+     f:"R_A,tot = R_A + p_p·L/2      R_B,tot = R_B + p_p·L/2",
+     s:`R_A,tot = ${num(Ra)} + ${fmt(r.ppTfm*L/2,4)}     R_B,tot = ${num(pat.RB*P)} + ${fmt(r.ppTfm*L/2,4)}`,
+     r:`R_A,tot = ${fmtNeg(RA*KN_PER_TF,2)} kN     R_B,tot = ${fmtNeg(RB*KN_PER_TF,2)} kN`,
+     n: Math.min(RA, RB) < -1e-9
+        ? "Há reação negativa: a viga tende a levantar do apoio, e a ligação precisa ser ancorada para esse arrancamento."
+        : "Nenhum apoio é arrancado: as duas reações totais empurram a viga para cima."},
+  ];
+  return passos;
+}
+
+// avisos que só aparecem com carga para cima (cartão do perfil)
+function avisosSentido(r){
+  if(!r.comb) return [];
+  const avisos = [];
+  if(r.comb.Mmin < -1e-6) avisos.push("Há momento negativo: a mesa <strong>inferior</strong> fica comprimida nesse trecho. O L<sub>b</sub> informado precisa valer também para ela — laje ou terças só travam a mesa superior.");
+  const {RA, RB} = r.comb, kn = v => `${fmt(-v*KN_PER_TF)} kN`;
+  const arr = [];
+  if(RA < -1e-6) arr.push(`${kn(RA)} no apoio esquerdo`);
+  if(RB < -1e-6) arr.push(`${kn(RB)} no apoio direito`);
+  if(arr.length) avisos.push(`A viga tende a levantar: ancore a ligação para ${arr.join(" e ")}.`);
+  if(r.pat.misto) avisos.push("Cálculo com todas as cargas atuando juntas. Se alguma puder faltar, verifique também sem ela.");
+  return avisos;
+}
+
 function modeloViga(r){
   const p = r.perfil, md = r.mrdDet, vd = r.vrdDet, pat = r.pat;
   const cargaKN = r.cargaUtilTf*KN_PER_TF, cargaVarKN = r.cargaVar*KN_PER_TF;
@@ -693,6 +867,7 @@ function modeloViga(r){
     ["P", cargaEhTotal ? "Carga total distribuída aplicada (sem peso próprio da viga)"
                        : "Valor de cada carga concentrada (sem peso próprio da viga)",
        `${fmt(cargaKN,2)} kN`, "informado pelo usuário"],
+    ["—", "Sentido das cargas", descreverSentidos(pat.sentidos), "selecionado pelo usuário"],
     ["P_var", "Parcela variável da carga — só ela entra na flecha", `${fmt(cargaVarKN,2)} kN`,
        "informado pelo usuário (NBR 8800:2008, Anexo C)"],
     ["L_b", "Comprimento destravado da mesa comprimida", `${fmt(r.LbM,2)} m`, "informado pelo usuário"],
@@ -766,10 +941,12 @@ function modeloViga(r){
      f:"M_ext = a·P·L      V_ext = c·P      δ = e·P_var·L³/(E·I_x)",
      s:`configuração: ${pat.label}`,
      r:`a = ${fmt(pat.a,3)}     c = ${fmt(pat.c,3)}     e = ${fmt(pat.e,4)}`,
-     n:coefExpl[r.tipo] || ""},
+     n: pat.misto
+        ? "Com cargas em sentidos opostos não há coeficiente de catálogo: a, c e e são os maiores valores absolutos de M/(P·L), V/P e δ·E·I/(P·L³) ao longo da viga, obtidos somando o efeito de cada carga com o seu sinal. P é o valor de cada carga."
+        : (coefExpl[r.tipo] || "") + (pat.paraBaixo ? "" : " Com a carga para cima os valores são os mesmos, com o sinal invertido.")},
   ]});
 
-  secoes.push({titulo:"Esforços solicitantes (M_sd e V_sd)", passos:[
+  secoes.push({titulo:"Esforços solicitantes (M_sd e V_sd)", passos: r.comb ? passosEsforcosComSentido(r) : [
     {id:"Mpp", t:"Momento do peso próprio (carga sempre distribuída)",
      f:"M_pp = p_p · L² / 8",
      s:`M_pp = ${fmt(r.ppTfm,4)} × ${fmt(r.vaoM,2)}² / 8`,
@@ -920,7 +1097,7 @@ function modeloViga(r){
 
   const saidas = [
     ["M_sd", "Momento fletor solicitante (peso próprio + carga)", `${fmt(r.Msd,3)} tf·m = ${fmt(r.Msd*KN_PER_TF,2)} kN·m`, nd("Msd")],
-    ["V_sd", "Força cortante solicitante por apoio", `${fmt(r.Vsd,3)} tf = ${fmt(r.Vsd*KN_PER_TF,2)} kN`, nd("Vsd")],
+    ["V_sd", "Força cortante solicitante máxima", `${fmt(r.Vsd,3)} tf = ${fmt(r.Vsd*KN_PER_TF,2)} kN`, nd("Vsd")],
     ["L_p", "Comprimento destravado limite", `${fmt(r.Lp,2)} m`, nd("Lp")],
     ["M_rd", "Momento fletor resistente de cálculo", `${fmt(r.Mrd,3)} tf·m = ${fmt(r.Mrd*KN_PER_TF,2)} kN·m`, nd("Mrd")],
     ["V_rd", "Força cortante resistente de cálculo", `${fmt(r.Vrd,3)} tf = ${fmt(r.Vrd*KN_PER_TF,2)} kN`, nd("Vrd")],
@@ -1253,6 +1430,7 @@ function render(resultados){
         ${flechaCheck}
       </div>
       ${fltNote}
+      ${avisosSentido(r).map(t=>`<div class="flt-note"><span aria-hidden="true">⚠</span><span>${t}</span></div>`).join("")}
       <details class="memorial" data-midx="${i}" ${i===0 ? "open" : ""}>
         <summary>Ver memorial de cálculo completo — entradas, passo a passo e saídas</summary>
         <div class="memorial-body">${i===0 ? renderMemorial(r, i) : ""}</div>
@@ -1967,9 +2145,9 @@ function recalc(){
   const cargaTf = cargaKN * TF_PER_KN;
   const cargaVarTf = cargaVarKN * TF_PER_KN;
 
-  els.diagramWrap.innerHTML = buildDiagram(tipo, vaoM, cargaKN);
+  els.diagramWrap.innerHTML = buildDiagram(tipo, vaoM, cargaKN, sentidosPorTipo[tipo]);
 
-  const resultados = recomendar(vaoM, tipo, cargaTf, lbM, flechaVal, cargaVarTf);
+  const resultados = recomendar(vaoM, tipo, cargaTf, lbM, flechaVal, cargaVarTf, sentidosPorTipo[tipo]);
   currentMode = "viga";
   render(resultados);
 }
@@ -2035,10 +2213,9 @@ function buildPrintReportFor(r, idx, isRecommended){
     </div>`;
     memorialHtml = renderColunaMemorial(r, idx, {exportar:false});
   } else {
-    const tipo = document.querySelector('input[name="tipo"]:checked').value;
     inputsHtml = `<div class="pr-inputs">
       <div><b>Verificação:</b> Viga — flexão</div>
-      <div><b>Tipo de carregamento:</b> ${LOAD_PATTERNS[tipo].label}</div>
+      <div><b>Tipo de carregamento:</b> ${r.pat.label}</div>
       <div><b>Vão / Lb:</b> ${fmt(r.vaoM,2)} m / ${fmt(r.LbM,2)} m</div>
       <div><b>Carga total / variável:</b> ${fmt(r.cargaUtilTf*KN_PER_TF,2)} kN / ${fmt(r.cargaVar*KN_PER_TF,2)} kN</div>
       ${r.limiteFlechaFrac ? `<div><b>Limite de flecha:</b> L/${r.limiteFlechaFrac}</div>` : ""}
@@ -2103,7 +2280,20 @@ if(wordReportBtn){
   });
 }
 
+// O painel começa abaixo do cabeçalho e gruda a 16px do topo: a altura dele acompanha essa
+// posição, para o fim do painel ficar sempre na tela e a rolagem própria alcançar tudo.
+const layoutEl = document.getElementById("conteudo");
+function ajustarPainel(){
+  const topo = Math.max(16, Math.round(layoutEl.getBoundingClientRect().top));
+  layoutEl.style.setProperty("--painel-topo", topo + "px");
+}
+window.addEventListener("scroll", ajustarPainel, {passive:true});
+window.addEventListener("resize", ajustarPainel);
+window.addEventListener("load", ajustarPainel);
+ajustarPainel();
+
 // init
 els.cargaLabel.textContent = LOAD_PATTERNS.uniforme.cargaLabel + " (kN)";
 els.loadHelp.textContent = LOAD_PATTERNS.uniforme.short;
+montarSentidos("uniforme");
 onCoreChange();

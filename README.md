@@ -7,6 +7,7 @@ Seleciona o perfil W/HP Gerdau mais leve para um vão e um carregamento informad
 Inclui:
 
 - Diagrama de carregamento (reações, força cortante e momento fletor), atualizado ao vivo.
+- **Sentido das cargas**: cada carga (a distribuída ou cada uma das 1, 2 ou 3 concentradas) pode agir para baixo ou para cima. O diagrama, as verificações, a flecha e o memorial seguem o sentido; a ferramenta avisa quando há momento negativo ou arrancamento no apoio.
 - **Escolha do perfil**: botão `Selecionar` em cada cartão e uma lista suspensa na barra de relatórios. A escolha sobrevive a um recálculo (mudar vão, carga ou mostrar mais alternativas) e é ela que alimenta os dois relatórios.
 - **Relatório PDF** do perfil escolhido (impressão do navegador → *Salvar como PDF*).
 - **Relatório Word (.docx) editável** do mesmo perfil, gerado no próprio navegador — ZIP e OOXML escritos à mão, sem biblioteca externa — e aberto no Word, LibreOffice ou Google Docs. Não vai protegido: todo o texto, as tabelas e as figuras podem ser editados.
