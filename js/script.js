@@ -2231,7 +2231,7 @@ async function coletarFiguras(r, model){
 
   await adicionar(diagramaSvgXml(), model.legendaDiagrama, 4600000);
   if(r.trelica){
-    for(const k of r.grupos) await adicionar(secaoSvgGrupo(r, k), `${GRUPOS_TRELICA[k]} — ${r.sec[k].bitola}, cotas em mm`, 1700000);
+    for(const k of r.grupos) await adicionar(secaoSvgGrupo(r, k), `${GRUPOS_TRELICA[k]} — ${nomeCompleto(r.sec[k])}, cotas em mm`, 1700000);
     return figuras;
   }
   await adicionar(buildProfileSvg(r.perfil),
@@ -2469,7 +2469,7 @@ function buildPrintReportFor(r, idx, isRecommended){
     ${inputsHtml}
     <h2 class="pr-h2">${r.trelica ? `${p.bitola} — ${fmt(r.massaTotal,0)} kg` : `Perfil ${isRecommended ? "recomendado" : r.teste && !r.ok ? "verificado (NÃO atende)" : "selecionado"}: ${p.bitola} — ${fmt(p.massa,1)} kg/m`}</h2>
     <div class="pr-diagram${r.trelica ? " pr-trelica" : ""}">${els.diagramWrap.innerHTML}</div>
-    ${r.trelica ? `<div class="pr-secoes">${r.grupos.map(k=>`<figure>${secaoSvgGrupo(r, k)}<figcaption>${GRUPOS_TRELICA[k]}<br>${r.sec[k].bitola}</figcaption></figure>`).join("")}</div>` : `<div class="profile-fig">${buildProfileSvg(p)}</div>`}
+    ${r.trelica ? `<div class="pr-secoes">${r.grupos.map(k=>`<figure>${secaoSvgGrupo(r, k)}<figcaption>${GRUPOS_TRELICA[k]}<br>${nomeCompleto(r.sec[k])}</figcaption></figure>`).join("")}</div>` : `<div class="profile-fig">${buildProfileSvg(p)}</div>`}
     <div class="memorial-body">${memorialHtml}</div>
     <div class="pr-footer">Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Fonte dos dados de perfil: ${modeloDe(r).fonte}.</div>
   `;

@@ -37,10 +37,32 @@ const ACOS_ABERTO = {
   G50:{nome:"ASTM A572 Gr. 50", fy:3.45, fu:4.50},
 };
 
+// medida em polegadas, com fração até 1/16: 3.17 mm vira 1/8"
+function polegadas(mm){
+  let n = Math.round(mm/25.4*16), d = 16;
+  const i = Math.floor(n/16); n -= i*16;
+  while(n && n%2 === 0){ n /= 2; d /= 2; }
+  return `${[i || "", n ? `${n}/${d}` : ""].filter(Boolean).join(".")}"`;
+}
+function nomeCompleto(p){ return p.bitola + (p.pol ? ` (${p.pol})` : ""); }
+
+// U de chapa dobrada (NBR 14762), pela linha média, com raio interno igual à espessura
+function perfilUDobrado(dmm, bmm, tmm){
+  const d = dmm/10, b = bmm/10, t = tmm/10, r = 1.5*t, arco = Math.PI/2*r, c = r*(1-2/Math.PI), alma = d-4*t, aba = b-2*t;
+  const A = t*(alma + 2*arco + 2*aba), yAba = d/2-t/2, yArco = yAba-c, iArco = (Math.PI/4-2/Math.PI)*r**3;
+  const xg = t*(alma*t/2 + 2*arco*(t/2+c) + 2*aba*(b+2*t)/2)/A;
+  const Ix = t*(alma**3/12 + 2*(arco*yArco**2 + iArco) + 2*aba*(yAba**2 + t*t/12));
+  const Iy = t*(alma*((t/2-xg)**2 + t*t/12) + 2*(arco*(t/2+c-xg)**2 + iArco) + 2*(aba**3/12 + aba*((b+2*t)/2-xg)**2));
+  const bm = b-t/2, hm = d-t;
+  return {aberto:"U", dobrado:true, gamaC:1.20, bitola:`U ${rotuloMm(dmm)} x ${rotuloMm(bmm)} x ${rotuloMm(tmm)} dobrado`,
+    pol:`${polegadas(dmm)} x ${polegadas(bmm)} x ${polegadas(tmm)}`, massa:A*0.785, d:dmm, bf:bmm, tw:tmm, tf:tmm, A, Ix, Iy,
+    Wx:Ix/(d/2), Wy:Iy/(b-xg), rx:Math.sqrt(Ix/A), ry:Math.sqrt(Iy/A), xg, J:A*t*t/3,
+    Cw:t*bm**3*hm**2/12*(3*bm+2*hm)/(6*bm+hm), x0:3*bm*bm/(6*bm+hm) + xg - t/2};
+}
 function perfilU([lb, A, d, tw, bf, tf, Ix, Wx, rx, Zx, Iy, Wy, ry, xg, Cw]){
   const c = 2.54, massa = lb*1.48816, b = (bf-tw/2)*c, h = (d-tf)*c, T = tf*c, W = tw*c;
   const e = 3*b*b*T/(6*b*T + h*W);         // centro de cisalhamento, a partir do eixo da alma
-  return {aberto:"U", bitola:`U ${rotuloMm(+(d*25.4).toFixed(1))} x ${rotuloMm(+massa.toFixed(1))}`, massa,
+  return {aberto:"U", bitola:`U ${rotuloMm(+(d*25.4).toFixed(1))} x ${rotuloMm(+massa.toFixed(1))}`, pol:`${d}" x ${rotuloMm(lb)} lb/pé`, massa,
     d:d*25.4, bf:bf*25.4, tw:tw*25.4, tf:tf*25.4, A:A*c**2, Ix:Ix*c**4, Wx:Wx*c**3, rx:rx*c, Zx:Zx*c**3,
     Iy:Iy*c**4, Wy:Wy*c**3, ry:ry*c, xg:xg*c, Cw:Cw*c**6, J:(2*bf*tf**3 + (d-tf)*tw**3)/3*c**4, x0:e + xg*c - W/2};
 }
@@ -50,7 +72,7 @@ function cantoneira(bmm, tmm, dupla){
   const I1 = (t*b**3 + (b-t)*t**3)/3 - A1*xg*xg;
   const Ixy = b*t*(t/2-xg)*(b/2-xg) + (b-t)*t*((b+t)/2-xg)*(t/2-xg);
   const J1 = (2*b-t)*t**3/3, r1 = Math.sqrt(I1/A1), rz = Math.sqrt((I1-Math.abs(Ixy))/A1);
-  const base = {d:bmm, t:tmm, xg, rz, rx:r1};
+  const base = {d:bmm, t:tmm, xg, rz, rx:r1, pol:`${polegadas(bmm)} x ${polegadas(tmm)}`};
   if(!dupla) return {...base, aberto:"L", bitola:`L ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A1*0.785, bf:bmm, A:A1, Ix:I1, Iy:I1, ry:r1, J:J1};
   // braço = distância do eixo y ao centro de cada cantoneira; x0 = do centro da seção ao de cisalhamento.
   // Formando U, x0 é o do U de mesma espessura e C_w = 0: menor resistência à torção que a real.
@@ -62,12 +84,12 @@ function cantoneira(bmm, tmm, dupla){
 // chapa (barra chata) em pé no plano da treliça: d = largura, t = espessura
 function chapa(bmm, tmm){
   const b = bmm/10, t = tmm/10, A = b*t, Ix = t*b**3/12, Iy = b*t**3/12;
-  return {aberto:"Ch", bitola:`CH ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A*0.785, d:bmm, bf:tmm, t:tmm, A, Ix, Iy,
+  return {aberto:"Ch", bitola:`CH ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, pol:`${polegadas(bmm)} x ${polegadas(tmm)}`, massa:A*0.785, d:bmm, bf:tmm, t:tmm, A, Ix, Iy,
     rx:b/Math.sqrt(12), ry:t/Math.sqrt(12), J:b*t**3/3*(1-0.63*t/b), Cw:0, x0:0};
 }
 const CHAPAS = [25.4,31.75,38.1,50.8,63.5,76.2,88.9,101.6,127,152.4].flatMap(b=>
   [4.76,6.35,7.94,9.53,12.7,15.87,19.05,22.22,25.4].filter(t=> t <= b/2).map(t=>chapa(b, t)));
-const PERFIS_U = U_RAW.map(perfilU);
+const PERFIS_U = [perfilUDobrado(76.2, 38.1, 3.17), ...U_RAW.map(perfilU)];
 const gerarCantoneiras = ()=> [false, "T", "U"].map(dupla=> L_RAW.flatMap(([b,ts])=> ts.map(t=>cantoneira(b, t, dupla))));
 let CANTONEIRAS = gerarCantoneiras();
 
@@ -83,7 +105,7 @@ function definirVao2L(mm){
   definirAcoAberto(acoAberto);
 }
 
-FAMILIAS.U = {nome:"perfis U laminados", fonte:"perfis U da NBR 15980 (série em polegadas, ASTM A6)", lista:()=>PERFIS_U};
+FAMILIAS.U = {nome:"perfis U", fonte:"perfis U laminados da NBR 15980 (série em polegadas, ASTM A6) e U dobrado calculado pela geometria", lista:()=>PERFIS_U};
 FAMILIAS.L = {nome:"cantoneiras simples", fonte:"cantoneiras calculadas pela geometria, sem os raios de laminação", lista:()=>CANTONEIRAS[0]};
 FAMILIAS["2LU"] = {nome:"cantoneiras duplas formando U", fonte:FAMILIAS.L.fonte, lista:()=>CANTONEIRAS[2]};
 FAMILIAS["2L"] = {nome:"cantoneiras duplas", fonte:FAMILIAS.L.fonte, lista:()=>CANTONEIRAS[1]};
@@ -93,6 +115,13 @@ FAMILIAS.Ch = {nome:"chapas", fonte:"chapas (barras chatas) calculadas pela geom
 /* ---------------- compressão ---------------- */
 // Q_s das abas (Anexo F): grupo 3 nas cantoneiras, grupo 4 nas mesas do U; Q_a da alma do U
 function qAberto(p){
+  if(p.dobrado){
+    // NBR 14762, larguras efetivas na tensão f_y: mesa com borda livre (k = 0,43) e alma apoiada (k = 4)
+    const efetiva = (lam, k)=>{ const l = lam/(0.95*Math.sqrt(k*E/p.fy)); return l <= 0.673 ? 1 : (1-0.22/l)/l; };
+    const mesa = p.bf/p.tf-2, alma = p.d/p.tw-4, T = p.tf/10;
+    const Qa = 1 - T*T*(2*mesa*(1-efetiva(mesa, 0.43)) + alma*(1-efetiva(alma, 4)))/p.A;
+    return {lam:mesa, lamA:alma, Qs:1, Qa, Q:Qa};
+  }
   if(p.aberto === "Ch") return {Qs:1, Qa:1, Q:1};                 // a flambagem por torção já cobre a chapa fina
   const e = Math.sqrt(E/p.fy), u = p.aberto === "U", lam = u ? p.bf/p.tf : p.d/p.t;
   const [l1, l2] = u ? [0.56, 1.03] : [0.45, 0.91];
@@ -133,8 +162,10 @@ function ncAberto(p, KLx, KLy){
 }
 // Tração: escoamento da seção bruta e ruptura com o menor C_t aceito pela norma (5.2.5): 0,60 no U e na
 // cantoneira, ligados só por parte da seção; 0,75 na chapa com solda nos dois lados. Ligação sem furos.
-function ctAberto(p){ return p.aberto === "Ch" ? 0.75 : 0.60; }
-function ntAberto(p){ return Math.min(p.A*p.fy/1.10, ctAberto(p)*p.A*p.fu/1.35); }
+// No U dobrado valem os limites da NBR 14762: C_t = 0,50 e coeficiente 1,65.
+function ctAberto(p){ return p.dobrado ? 0.50 : p.aberto === "Ch" ? 0.75 : 0.60; }
+function gamaRuptura(p){ return p.dobrado ? 1.65 : 1.35; }
+function ntAberto(p){ return Math.min(p.A*p.fy/1.10, ctAberto(p)*p.A*p.fu/gamaRuptura(p)); }
 
 function passosNeAberto(p, nc){
   const d = nc.det, n2 = v=>fmt(v,2);
@@ -154,7 +185,7 @@ function passosNeAberto(p, nc){
     f:"N_ft = (N_s + N_ez)/(2H)·[1 − √(1 − 4·N_s·N_ez·H/(N_s + N_ez)²)]",
     s:`H = 1 − (x_0/r_0)² = ${fmt(d.H,3)}`,
     r:`N_ex = ${n2(d.Nex)} tf     N_ey = ${n2(d.Ney)} tf     N_ft = ${n2(d.Nft)} tf`,
-    n:`N_s = ${d.tipo === "U" ? "N_ex" : "N_ey"}, do eixo de simetria. NBR 8800:2008, Anexo E.` + (d.tipo === "2L" ? ` Cantoneiras afastadas ${fmt(vao2L,0)} mm e presas entre si por ${p.emU ? "travessas" : "espaçadores"}.` : "")}];
+    n:`N_s = ${d.tipo === "U" ? "N_ex" : "N_ey"}, do eixo de simetria. ${p.dobrado ? "NBR 14762:2010" : "NBR 8800:2008, Anexo E"}.` + (d.tipo === "2L" ? ` Cantoneiras afastadas ${fmt(vao2L,0)} mm e presas entre si por ${p.emU ? "travessas" : "espaçadores"}.` : "")}];
 }
 
 /* ---------------- desenho da seção ---------------- */
@@ -187,7 +218,8 @@ function buildAbertoSvg(p, giro){
   const mm = v=> rotuloMm(+v.toFixed(1));
   s += dimV(x0+L+42, y0, y0+H, `${u ? (giro ? "bf" : "d") : "b"} = ${mm(alt)} mm`);
   s += dimH(y0+H+26, x0, x0+L, u ? `${giro ? "d" : "bf"} = ${mm(lar)} mm` : dupla ? `largura = ${mm(lar)} mm` : ch ? "" : `b = ${mm(lar)} mm`);
-  const esp = u ? `tw = ${mm(p.tw)} · tf = ${mm(p.tf)}` : `t = ${rotuloMm(p.t)}${dupla ? ` · vão de ${mm(vao2L)} mm` : ""}`;
+  const esp = p.dobrado ? `t = ${rotuloMm(p.t || p.tw)} mm` : u ? `tw = ${mm(p.tw)} · tf = ${mm(p.tf)}` : `t = ${rotuloMm(p.t)}${dupla ? ` · vão de ${mm(vao2L)} mm` : ""}`;
   s += `<text class="ps-dim-label" x="${x0+L/2}" y="${y0+H+50}" text-anchor="middle">${esp}</text>`;
-  return `<svg viewBox="0 0 ${L+140} ${H+84}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Seção do perfil ${p.bitola}${giro ? ", deitado" : ""}, medidas em mm">${s}</svg>`;
+  if(p.pol) s += `<text class="ps-dim-label" x="${x0+L/2}" y="${y0+H+68}" text-anchor="middle">${p.pol}</text>`;
+  return `<svg viewBox="0 0 ${L+140} ${H+102}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Seção do perfil ${p.bitola}${giro ? ", deitado" : ""}, medidas em mm">${s}</svg>`;
 }
