@@ -479,7 +479,7 @@ const els = {
   trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
   treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
   familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treAcoU","treAcoUField","treVao","treVaoField","treTipo","treL","treH","treH0","treModoN","treAng","treAngField","treN","treNField","trePaineisInfo","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  ...Object.fromEntries(["treApoio","treAcoU","treAcoUField","treVao","treVaoField","treTipo","treL","treH","treH0","treModoN","treAng","treAngField","treN","treNField","trePaineisInfo","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -2360,7 +2360,7 @@ function lerTrelica(){
   return {...base, ...formaTrelica(base, treEdit), editada:!!(treEdit.x || treEdit.h || treEdit.diag),
     cargas:{G:num(els.treG)*TF_PER_KN, Q:num(els.treQ)*TF_PER_KN, V1:-num(els.treV1)*TF_PER_KN, V2:num(els.treV2)*TF_PER_KN},
     extras:treEdit.extras.map(x=>({G:x.G*TF_PER_KN, Q:x.Q*TF_PER_KN})), combos:treCombos,
-    banzoCarga:els.treBanzo.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
+    banzoCarga:els.treBanzo.value, apoio:els.treApoio.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
     pontos:trePontos.length ? [...trePontos] : null,
     familia:familiaAtual, fixos:trelicaFixos,
     familias:{...treFamilias}};

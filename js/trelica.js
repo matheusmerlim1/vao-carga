@@ -131,6 +131,43 @@ function influenciaTrelica(g){
   }
   return g.barras.map((_,k)=> Array.from({length:n}, (_,j)=> M[k][T+j]/M[k][k]));
 }
+/* Pontas soldadas: os nós dos dois banzos nas pontas não andam para nenhum lado. Os esforços passam a depender das áreas,
+   então o cálculo é pelo método dos deslocamentos. cargas = lista de vetores (tf para baixo em cada nó). Devolve o esforço nas barras. */
+function esforcosSoldada(g, area, cargas){
+  const presos = new Set([g.inf[0], g.sup[0], g.inf[g.N], g.sup[g.N]]), gl = [];
+  g.nos.forEach((_,no)=>{ if(!presos.has(no)) gl.push(2*no, 2*no+1); });
+  const pos = new Map(gl.map((x,i)=>[x,i])), T = gl.length, C = cargas.length;
+  const M = Array.from({length:T}, ()=> new Float64Array(T+C));
+  const vetor = b => [[2*b.i, -b.dx/b.L], [2*b.i+1, -b.dy/b.L], [2*b.j, b.dx/b.L], [2*b.j+1, b.dy/b.L]];     // alongamento
+  g.barras.forEach(b=>{
+    const k = area(b)/b.L, v = vetor(b).filter(([x])=>pos.has(x));
+    v.forEach(([x,a])=> v.forEach(([y,c])=>{ M[pos.get(x)][pos.get(y)] += k*a*c; }));
+  });
+  gl.forEach((x,i)=>{ if(x%2) cargas.forEach((c,j)=>{ M[i][T+j] = -c[(x-1)/2]; }); });
+  for(let c=0;c<T;c++){                                              // matriz simétrica positiva: dispensa troca de linhas
+    if(M[c][c] < 1e-12) throw new Error("treliça instável");
+    for(let l=0;l<T;l++){
+      if(l === c || M[l][c] === 0) continue;
+      const f = M[l][c]/M[c][c];
+      for(let k=c;k<T+C;k++) M[l][k] -= f*M[c][k];
+    }
+  }
+  const u = (x, j)=> pos.has(x) ? M[pos.get(x)][T+j]/M[pos.get(x)][pos.get(x)] : 0;
+  return cargas.map((_,j)=> g.barras.map(b=> area(b)/b.L*vetor(b).reduce((s,[x,a])=> s + a*u(x,j), 0)));
+}
+/* Forças nas pontas soldadas: H > 0 puxa a solda do banzo, H < 0 empurra; V = reação vertical total da ponta. */
+function forcasNasPontas(g, N, P){
+  const ponta = (i, dir)=>{
+    const no = n => g.barras.reduce((f,b,k)=>{
+      const s = b.i === n ? 1 : b.j === n ? -1 : 0;
+      return [f[0] + dir*s*N[k]*b.dx/b.L, f[1] - s*N[k]*b.dy/b.L];
+    }, [0, P[n]]);
+    const a = no(g.sup[i]), b = g.sup[i] === g.inf[i] ? null : no(g.inf[i]);
+    return {Hs:a[0], Hi:b ? b[0] : null, V:a[1] + (b ? b[1] : 0)};
+  };
+  return [ponta(0, 1), ponta(g.N, -1)];
+}
+const APOIOS_TRELICA = {livre:"apoiada, uma ponta livre para deslizar", soldada:"soldada nas duas pontas, em apoio rígido", ambas:"soldada nas duas pontas, conferida também como apoiada"};
 const somaProd = (u, v)=> u.reduce((s,x,i)=> s + x*v[i], 0);
 
 // tipo de perfil de cada grupo: o da treliça ou o escolhido para o grupo ("Ud" = U deitado, "Up" = U em pé)
@@ -172,16 +209,25 @@ function calcularTrelica(ent){
 
   const fAcao = {};
   Object.keys(nodais).forEach(a=>{ fAcao[a] = infl.map(l=> somaProd(l, nodais[a])); });
+  const modos = ent.apoio === "ambas" ? ["soldada","livre"] : [ent.apoio || "livre"];
   const esforcos = sec=>{
     const pp = new Array(nNos).fill(0);
     g.barras.forEach(b=>{ const w = sec[b.g] ? sec[b.g].massa*b.L/2000 : 0; pp[b.i] += w; pp[b.j] += w; });
-    const f = {...fAcao, PP:infl.map(l=> somaProd(l, pp))}, nd = {...nodais, PP:pp};
-    const casos = ent.combos.map((c,i)=>{
+    const nd = {...nodais, PP:pp}, acoes = Object.keys(ACOES), f = {livre:{...fAcao, PP:infl.map(l=> somaProd(l, pp))}};
+    if(modos[0] === "soldada"){
+      const Ns = esforcosSoldada(g, b=> sec[b.g] ? sec[b.g].A : 1, acoes.map(a=>nd[a]));
+      f.soldada = Object.fromEntries(acoes.map((a,j)=>[a, Ns[j]]));
+    }
+    const casos = modos.flatMap((modo,im)=> ent.combos.map((c0,j)=>{
+      const i = im*ent.combos.length + j, c = modos.length > 1 ? {...c0, nome:`${c0.nome} (${modo === "livre" ? "apoiada" : "soldada"})`} : c0;
       const somar = v => v[0].map((_,k)=> Object.keys(ACOES).reduce((s,a,j)=> s + c[a]*v[j][k], 0));
       const P = somar(Object.keys(ACOES).map(a=>nd[a]));
       const RB = P.reduce((s,p,k)=> s + p*g.nos[k].x, 0)/g.L, RA = P.reduce((s,p)=>s+p, 0) - RB;
-      return {i, c, N:somar(Object.keys(ACOES).map(a=>f[a])), P, RA, RB};
-    });
+      const Nb = somar(acoes.map(a=>f[modo][a]));
+      if(modo === "livre") return {i, c, N:Nb, P, RA, RB};
+      const pontas = forcasNasPontas(g, Nb, P);
+      return {i, c, N:Nb, P, RA:pontas[0].V, RB:pontas[1].V, pontas};
+    }));
     return {peso:pp.reduce((s,x)=>s+x, 0), pp, casos, elu:casos.filter(x=>x.c.tipo === "ELU"), els:casos.filter(x=>x.c.tipo === "ELS")};
   };
 
@@ -287,7 +333,16 @@ function calcularTrelica(ent){
     ent.x.every((x,i)=> Math.abs(x + ent.x[N-i] - g.L) < 1e-6 && Math.abs(ent.h[i]-ent.h[N-i]) < 1e-6) &&
     ent.diag.every((d,i)=> d !== ent.diag[N-1-i]) &&
     banzo.every((no,i)=> Object.keys(nodais).every(a=> Math.abs(nodais[a][no]-nodais[a][banzo[N-i]]) < 1e-9));
-  return {trelica:true, ent, g, infl, es, sec, ver, grupos, opcoes, fixos, fl, flechaCm: fl ? Math.abs(fl.cm) : 0, flechaLimCm:limCm, okFlecha, okLargura,
+  // maiores forças horizontais nas soldas das pontas, de cálculo
+  let solda = null;
+  es.elu.filter(c=>c.pontas).forEach(c=> c.pontas.forEach((p,j)=> [["Hs","banzo superior"],["Hi","banzo inferior"]].forEach(([h,nome])=>{
+    if(p[h] === null) return;
+    solda = solda || {puxa:{H:0}, empurra:{H:0}};
+    const x = {H:p[h], nome, c, lado:j ? "direito" : "esquerdo"};
+    if(x.H > solda.puxa.H+1e-9) solda.puxa = x;
+    if(x.H < solda.empurra.H-1e-9) solda.empurra = x;
+  })));
+  return {trelica:true, solda, ent, g, infl, es, sec, ver, grupos, opcoes, fixos, fl, flechaCm: fl ? Math.abs(fl.cm) : 0, flechaLimCm:limCm, okFlecha, okLargura,
     Rmax:reacoes.reduce((a,b)=> b.R > a.R+1e-9 ? b : a), Rmin:reacoes.reduce((a,b)=> b.R < a.R-1e-9 ? b : a), simetrica, angs, massaTotal, vaoM:g.L,
     perfil:{bitola:`Treliça ${ent.editada ? "editada" : TIPOS_TRELICA[ent.tipo]} ${fmt(g.L,1)} m`, massa:massaTotal/g.L},
     ok: okFlecha && okLargura && grupos.every(k=>ver[k].ok)};
@@ -335,7 +390,11 @@ function buildTrelicaSvg(r, iCaso){
   const yr = base + (porBaixo ? 64 : 42);
   [[0, caso.RA], [g.N, caso.RB]].forEach(([i, R])=>{
     const x = px(g.inf[i]);
-    s += `<path class="dg-support" d="M${x-10},${base+24} L${x+10},${base+24} L${x},${base+9} Z" stroke-width="1.4"/>`;
+    if(caso.pontas){                                                 // parede: a ponta inteira está soldada
+      const dir = i ? 1 : -1, xw = x+dir*10, y1 = py(g.sup[i])-9, y2 = base+14;
+      s += `<line class="dg-beam" x1="${xw}" y1="${y1}" x2="${xw}" y2="${y2}" stroke-width="2.2"/>`;
+      for(let y=y1+6; y<=y2; y+=7) s += `<line class="dg-hatch" x1="${xw}" y1="${y-5}" x2="${xw+dir*6}" y2="${y}" stroke-width="1"/>`;
+    } else s += `<path class="dg-support" d="M${x-10},${base+24} L${x+10},${base+24} L${x},${base+9} Z" stroke-width="1.4"/>`;
     if(Ns) s += `<text class="dg-label good" x="${x}" y="${yr}" text-anchor="middle" font-size="12">R = ${fmtNeg(R*KN_PER_TF,1)}</text>`;
   });
   const yl = yr+82;
@@ -344,8 +403,15 @@ function buildTrelicaSvg(r, iCaso){
   // de onde sai a carga desenhada: coeficiente da combinação × valor digitado
   const [rot, soma] = contaDaCarga(ent, caso.c);
   s += `<text class="dg-label muted" x="${X0-30}" y="${yl+26}" font-size="12">${rot}</text><text class="dg-label accent" x="${X0-30}" y="${yl+44}" font-size="12">${soma}</text>`;
-  const desc = `Treliça com ${cotas.texto}, na combinação ${xmlEscape(caso.c.nome)}, com o esforço em cada barra. ${rot} ${soma}. Os valores estão na tabela de esforços do memorial.`;
-  return `<svg viewBox="0 0 ${cotas.largura} ${yl+56}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
+  let hSolda = "";
+  if(Ns && caso.pontas){
+    const n = v=> v === null ? "" : fmtSinal(v*KN_PER_TF,1), par = p=> p.Hi === null ? n(p.Hs) : `superior ${n(p.Hs)}, inferior ${n(p.Hi)}`;
+    hSolda = r.simetrica ? `Força horizontal em cada ponta: ${par(caso.pontas[0])}` : `Horizontal: esq. ${par(caso.pontas[0])} · dir. ${par(caso.pontas[1])}`;
+    s += `<text class="dg-label ink" x="${X0-30}" y="${yl+66}" font-size="12">${hSolda}</text><text class="dg-label muted" x="${X0-30}" y="${yl+84}" font-size="12">na solda: + puxa, − empurra</text>`;
+    hSolda += ". ";
+  }
+  const desc = `Treliça ${caso.pontas ? "soldada nas duas pontas" : "apoiada"}, com ${cotas.texto}, na combinação ${xmlEscape(caso.c.nome)}, com o esforço em cada barra. ${rot} ${soma}. ${hSolda}Os valores estão na tabela de esforços do memorial.`;
+  return `<svg viewBox="0 0 ${cotas.largura} ${yl+(hSolda ? 96 : 56)}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
 }
 
 /* Cotas com as medidas digitadas: vão e painéis embaixo, altura no apoio à esquerda, altura no meio à direita;
@@ -401,8 +467,8 @@ function contaDaCarga(ent, c){
 }
 
 function montarVerCombos(r){
-  const atual = Math.min(Number(els.treVer.value) || 0, r.ent.combos.length-1);
-  els.treVer.innerHTML = r.ent.combos.map((c,i)=>`<option value="${i}"${i===atual ? " selected" : ""}>${i+1}. ${xmlEscape(c.nome)}</option>`).join("");
+  const atual = Math.min(Number(els.treVer.value) || 0, r.es.casos.length-1);
+  els.treVer.innerHTML = r.es.casos.map(({c,i})=>`<option value="${i}"${i===atual ? " selected" : ""}>${i+1}. ${xmlEscape(c.nome)}</option>`).join("");
 }
 
 /* ---------------- editor na tela ---------------- */
@@ -476,6 +542,9 @@ function descreveCarga(ent){
   return !ent.pontos ? "distribuída" : `${ent.pontos.length > 1 ? ent.pontos.length+" cargas concentradas" : "1 carga concentrada"}: ` +
     ent.pontos.map(i=>`nó ${i} (${fmt(ent.x[i],2)} m)`).join(", ");
 }
+function textoSolda(r, f){
+  return [["puxa","puxa até"],["empurra","empurra até"]].filter(([k])=> Math.abs(r.solda[k].H) > 1e-6).map(([k,t])=> `${t} ${f(Math.abs(r.solda[k].H), r.solda[k])}`);
+}
 function modeloTrelica(r){
   const {ent, g, es, ver} = r, kn = (v,d=2)=> `${fmtNeg(v*KN_PER_TF,d)} kN`, sit = ok=> ok ? "ATENDE" : "NÃO ATENDE";
   const usados = [...new Set(r.grupos.map(k=>familiaGrupo(ent, k)))], perfis = r.grupos.map(k=>r.sec[k]), info = "informado pelo usuário", comb = c=> `comb. ${c.i+1}`;
@@ -486,6 +555,7 @@ function modeloTrelica(r){
     ["H", "Altura máxima / nos apoios", `${fmt(Math.max(...ent.h),2)} m / ${fmt(ent.h[0],2)} e ${fmt(ent.h[g.N],2)} m`, info],
     ["n", "Número de painéis", String(g.N), info],
     ...(r.angs.length ? [["θ", "Ângulo das diagonais com a horizontal", textoAngulos(r.angs).replace(/^a /, ""), "calculado pela altura e pelo painel"]] : []),
+    ["—", "Apoio das pontas", APOIOS_TRELICA[ent.apoio], "selecionado pelo usuário"],
     ["—", "Forma da carga", descreveCarga(ent), "selecionado pelo usuário"],
     ["G", "Carga permanente", linear(ent.cargas.G), info],
     ["Q", "Sobrecarga", linear(ent.cargas.Q), info],
@@ -517,12 +587,17 @@ function modeloTrelica(r){
      n:"A carga precisa chegar nos nós (terças ou vigas apoiadas neles). Carga no meio da barra causa flexão no banzo, que não é verificada aqui."},
     {id:"pp", t:"Peso próprio da treliça", f:"PP = Σ massa · comprimento", s:"metade do peso de cada barra em cada nó da ponta",
      r:`PP = ${fmt(r.massaTotal,0)} kg = ${kn(es.peso)}`, n:"Sem chapas de nó, soldas e parafusos."},
-    {id:"N", t:"Esforços nas barras", f:"Σ F_x = 0   e   Σ F_y = 0   em cada nó",
+    ...(ent.apoio !== "livre" ? [{id:"Nf", t:"Esforços nas barras com as pontas soldadas", f:"K · u = P      N = (E·A/L) · alongamento de cada barra",
+     s:"os nós dos dois banzos, nas duas pontas, não andam na horizontal nem na vertical", r:"resolvido pelo método dos deslocamentos, com a área dos perfis escolhidos",
+     n:"N > 0 é tração e N < 0 é compressão. Supõe apoio que não cede. Variação de temperatura e recalque não estão na conta."}] : []),
+    ...(ent.apoio === "soldada" ? [] : [{id:"N", t:`Esforços nas barras${ent.apoio === "ambas" ? " como apoiada" : ""}`, f:"Σ F_x = 0   e   Σ F_y = 0   em cada nó",
      s:`${g.nos.length} nós, ${g.barras.length} barras e 3 reações: ${2*g.nos.length} equações e ${g.barras.length+3} incógnitas`,
-     r:"resolvido para cada ação e somado com os coeficientes de cada combinação", n:"N > 0 é tração e N < 0 é compressão."},
+     r:"resolvido para cada ação e somado com os coeficientes de cada combinação", n:"N > 0 é tração e N < 0 é compressão."}]),
     {id:"R", t:"Reações extremas", f:"maior e menor reação entre as combinações de resistência", s:es.elu.map(c=>`${comb(c)}: ${kn(c.RA,1)} e ${kn(c.RB,1)}`).join("   ·   "),
      r:`R_max = ${kn(r.Rmax.R)} (${comb(r.Rmax.c)})     R_min = ${kn(r.Rmin.R)} (${comb(r.Rmin.c)})`,
      n: r.Rmin.R < -1e-6 ? "Reação negativa: a treliça tende a levantar e o apoio precisa ser ancorado." : undefined},
+    ...(r.solda ? [{id:"H", t:"Força horizontal nas soldas das pontas", f:"H = soma das componentes horizontais das barras que chegam no nó soldado",
+     s:textoSolda(r, (v,x)=>`${kn(v)} (${comb(x.c)}, ${x.nome}, apoio ${x.lado})`).join("     "), r:"use estas forças, junto com a reação vertical, para dimensionar a solda e o apoio"}] : []),
   ]}];
 
   const resumo = [], saidas = [];
@@ -575,6 +650,7 @@ function modeloTrelica(r){
 
   const numeros = numerarPassos(secoes);
   saidas.push(["R", "Maior reação / menor reação", `${kn(r.Rmax.R)} / ${kn(r.Rmin.R)}`, `Passo ${numeros.R}`]);
+  if(r.solda) saidas.push(["H", "Força horizontal nas soldas das pontas", textoSolda(r, v=>kn(v)).join(" / "), `Passo ${numeros.H}`]);
   if(r.fl) saidas.push(["δ", "Flecha máxima", `${fmt(r.flechaCm,3)} cm`, `Passo ${numeros.fl}`]);
   saidas.push(["PP", "Aço nas barras", `${fmt(r.massaTotal,0)} kg = ${fmt(r.perfil.massa,1)} kg/m de vão`, `Passo ${numeros.pp}`]);
 
@@ -585,7 +661,7 @@ function modeloTrelica(r){
   };
   const tabelas = [
     {titulo:"Combinações de carga", cab:["Nº","Nome","Verifica",...Object.keys(ACOES)],
-     linhas:ent.combos.map((c,i)=>[String(i+1), xmlEscape(c.nome), c.tipo === "ELU" ? "resistência" : "flecha", ...Object.keys(ACOES).map(a=>fmt(c[a],2))]),
+     linhas:es.casos.map(({c,i})=>[String(i+1), xmlEscape(c.nome), c.tipo === "ELU" ? "resistência" : "flecha", ...Object.keys(ACOES).map(a=>fmt(c[a],2))]),
      classes:["sym","","","val","val","val","val","val"], larguras:[600,3138,1400,900,900,900,900,900]},
     {titulo:"Nós da treliça", cab:["Nó","Posição","Altura","Permanente extra","Sobrecarga extra","Diagonal à direita"],
      linhas:ent.x.map((x,i)=>{ const ex = ent.extras[i] || {G:0,Q:0}; return [String(i), `${fmt(x,2)} m`, `${fmt(ent.h[i],2)} m`, kn(ex.G), kn(ex.Q), i === g.N ? "—" : ent.diag[i]]; }),
@@ -596,7 +672,7 @@ function modeloTrelica(r){
      classes:["sym","","val","val","val"], larguras:[1100,2438,1700,2200,2200]},
   ];
   return {
-    modo:"trelica", titulo:"Memorial de cálculo — treliça plana biapoiada", perfil:r.perfil, rotuloPerfil:"Estrutura",
+    modo:"trelica", titulo:`Memorial de cálculo — treliça plana ${ent.apoio === "livre" ? "biapoiada" : "soldada nas duas pontas"}`, perfil:r.perfil, rotuloPerfil:"Estrutura",
     tituloProps:"Perfis de cada grupo de barras", fonte:[...new Set(usados.map(f=>FAMILIAS[f].fonte))].join("; "),
     subtitulo:`NBR 8800:2008 · L = ${fmt(g.L,2)} m · ${g.N} painéis · ${ent.combos.length} combinações · ${usados.map(f=>FAMILIAS[f].nome).join(", ")}`,
     entradas, constantes, props, resumo, secoes, saidas, tabelas, ok:r.ok,
@@ -616,6 +692,12 @@ function avisosTrelica(r){
   if(r.ent.cargas.V2 > 0 && !r.es.elu.some(c=>c.c.V2 > 0)) av.push("Há vento de pressão informado, mas nenhuma combinação de resistência o considera.");
   if(r.angs.some(x=> x < 30 || x > 60)) av.push(`Há diagonais com inclinação entre ${fmt(Math.min(...r.angs),0)}° e ${fmt(Math.max(...r.angs),0)}°. O ideal é de 30° a 60°: ajuste a altura ou os painéis.`);
   if(r.Rmin.R < -1e-6) av.push(`A treliça tende a levantar: ancore o apoio para ${fmt(-r.Rmin.R*KN_PER_TF,1)} kN (valor de cálculo, apoio ${r.Rmin.lado}).`);
+  if(r.solda){
+    const t = textoSolda(r, (v,x)=>`${fmt(v*KN_PER_TF,1)} kN (${x.nome})`);
+    av.push(`Pontas soldadas: ${t.length ? `a treliça ${t.join(" e ")} em cada ponta. ` : ""}A solda, o pilar ou a parede precisam aguentar essa força, junto com a reação vertical.`);
+    if(r.ent.apoio === "soldada") av.push("A conta supõe apoio que não cede. Se o pilar for flexível, a treliça trabalha mais perto de apoiada: confira com a opção que calcula dos dois jeitos.");
+    av.push("Com as duas pontas presas, o aço não dilata livre: cada 10 °C geram até 24 MPa a mais nos banzos. Isso não está na conta.");
+  }
   const ab = k => r.sec[k] && r.sec[k].aberto, int = ["di","mo"];
   if(["bs","bi"].some(k=>(r.ent.familias || {})[k] === "Up")) av.push("U em pé: a ligação só pela alma fica fora do centro do perfil. Esse momento não está na conta.");
   if(int.some(k=>ab(k) === "U")) av.push("Diagonal ou montante em U: a conta supõe a carga no centro do perfil, com as duas abas ligadas. Se ligar só pela alma, verifique o momento à parte.");

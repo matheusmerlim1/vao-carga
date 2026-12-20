@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%97%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Vão &amp; Carga</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261220j">
+<link rel="stylesheet" href="css/style.css?v=20261220k">
 
 </head>
 <body>
@@ -285,6 +285,16 @@
         </div>
 
         <div class="field">
+          <label for="treApoio">Apoio das pontas</label>
+          <select id="treApoio">
+            <option value="livre" selected>Apoiada (simples)</option>
+            <option value="soldada">Soldada nas duas pontas</option>
+            <option value="ambas">Soldada, conferir também apoiada</option>
+          </select>
+          <div class="help">Soldada: os dois banzos presos nas duas pontas, em apoio que não cede. Na dúvida sobre a firmeza do pilar, use a última opção: cada barra é conferida no pior dos dois casos.</div>
+        </div>
+
+        <div class="field">
           <label for="treL">Vão da treliça</label>
           <div class="row">
             <input type="number" id="treL" min="1" step="0.5" value="12">
@@ -365,7 +375,7 @@
             <input type="number" id="treLbi" min="0" step="0.1" value="6">
             <span class="unit">m</span>
           </div>
-          <div class="help">Pesa mais na sucção, quando o banzo inferior fica comprimido. Sem sucção, só entra no limite de esbeltez. Começa em metade do vão.</div>
+          <div class="help">Pesa quando o banzo inferior fica comprimido: na sucção ou, com as pontas soldadas, perto dos apoios. Fora isso, só entra no limite de esbeltez. Começa em metade do vão.</div>
         </div>
 
         <div class="field">
@@ -381,7 +391,7 @@
         <details class="explain">
           <summary>Como o cálculo é feito</summary>
           <div class="body">
-            <p><strong>Esforços:</strong> treliça biapoiada com barras rotuladas e cargas nos nós. O esforço em cada barra sai do equilíbrio dos nós, com o peso próprio incluído.</p>
+            <p><strong>Esforços:</strong> barras rotuladas e cargas nos nós, com o peso próprio incluído. Na treliça apoiada, o esforço sai do equilíbrio dos nós. Com as pontas soldadas, sai do método dos deslocamentos e depende dos perfis.</p>
             <p><strong>Barras:</strong> tração com A·f<sub>y</sub>/1,10 e compressão com χ·Q·A·f<sub>y</sub>/1,10 (NBR 8800:2008), K = 1, contra os esforços das combinações já majoradas. Esbeltez até 200 na compressão e 300 na tração.</p>
             <p><strong>Escolha:</strong> cada grupo (banzos, diagonais e montantes) recebe o perfil mais leve que atende em todas as suas barras. Diagonais e montantes não passam da largura dos banzos. Você pode trocar o perfil de cada grupo no cartão dele.</p>
             <p><strong>Flecha:</strong> trabalhos virtuais, nas combinações de serviço. Se passar do limite, os banzos são engrossados.</p>
@@ -450,10 +460,10 @@
 
 <div id="printReport"></div>
 
-<script src="js/tubos.js?v=20261220j"></script>
-<script src="js/abertos.js?v=20261220j"></script>
-<script src="js/trelica.js?v=20261220j"></script>
-<script src="js/script.js?v=20261220j"></script>
+<script src="js/tubos.js?v=20261220k"></script>
+<script src="js/abertos.js?v=20261220k"></script>
+<script src="js/trelica.js?v=20261220k"></script>
+<script src="js/script.js?v=20261220k"></script>
 
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">
