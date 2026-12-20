@@ -291,10 +291,10 @@ function buildTrelicaSvg(r, iCaso){
   const altura = Math.min(200, Math.max(115, hMax*sx)), sy = altura/hMax, foraEscala = Math.abs(sy/sx-1) > 0.02;
   const painelMin = Math.min(...ent.x.slice(1).map((x,i)=>x-ent.x[i]));
   const comRotulo = painelMin*sx >= 48;
-  const base = 78+altura, px = no=> X0 + g.nos[no].x*sx, py = no=> base - g.nos[no].y*sy;
+  const base = 112+altura, px = no=> X0 + g.nos[no].x*sx, py = no=> base - g.nos[no].y*sy;
   let s = `<text class="dg-label muted" x="${X0-30}" y="16" font-size="12.5">${xmlEscape(`${iCaso+1}. ${caso.c.nome}`)}</text>`;
   s += `<text class="dg-label muted" x="${X0+larg+30}" y="16" text-anchor="end" font-size="12.5">${caso.c.tipo === "ELU" ? "valores de cálculo" : "valores de serviço"}</text>`;
-  const cotas = cotasDaTrelica(r, {X0, X1:X0+larg, base, px, py, yVao:base+(porBaixo ? 64 : 42)+22});
+  const cotas = cotasDaTrelica(r, {X0, X1:X0+larg, base, px, py, yR:base+(porBaixo ? 64 : 42)});
   s += cotas.svg;
   g.barras.forEach((b,i)=>{
     const n = Ns ? Ns[i] : 0, zero = Math.abs(n) < 1e-4;
@@ -328,7 +328,7 @@ function buildTrelicaSvg(r, iCaso){
     s += `<path class="dg-support" d="M${x-10},${base+24} L${x+10},${base+24} L${x},${base+9} Z" stroke-width="1.4"/>`;
     if(Ns) s += `<text class="dg-label good" x="${x}" y="${yr}" text-anchor="middle" font-size="12">R = ${fmtNeg(R*KN_PER_TF,1)}</text>`;
   });
-  const yl = yr+50;
+  const yl = yr+82;
   s += `<text class="dg-label accent" x="${X0-30}" y="${yl}" font-size="12">+ tração</text><text class="dg-label oxide" x="${X0+60}" y="${yl}" font-size="12">− compressão</text>`;
   s += `<text class="dg-label muted" x="${X0+larg+30}" y="${yl}" text-anchor="end" font-size="12">valores em kN${foraEscala ? " · altura fora de escala" : ""}</text>`;
   // de onde sai a carga desenhada: coeficiente da combinação × valor digitado
@@ -338,8 +338,9 @@ function buildTrelicaSvg(r, iCaso){
   return `<svg viewBox="0 0 ${cotas.largura} ${yl+56}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
 }
 
-/* Cotas com as medidas digitadas: vão e painéis embaixo, altura no apoio à esquerda, altura no meio à direita. */
-function cotasDaTrelica(r, {X0, X1, base, px, py, yVao}){
+/* Cotas com as medidas digitadas: vão e painéis embaixo, altura no apoio à esquerda, altura no meio à direita;
+   travamento lateral do banzo superior em cima e do inferior embaixo, contado a partir do apoio esquerdo. */
+function cotasDaTrelica(r, {X0, X1, base, px, py, yR}){
   const {g, ent} = r, N = g.N, m = v=> `${fmt(v, Math.abs(v*100-Math.round(v*100)) > 1e-6 ? 3 : 2)} m`;
   const iMax = ent.h.indexOf(Math.max(...ent.h)), iMeio = ent.x.findIndex(x=>Math.abs(x-g.L/2) < 1e-6);
   const noMeio = iMeio >= 0 && (!ent.editada || ent.h[iMeio] >= ent.h[iMax]-1e-9), iC = noMeio ? iMeio : iMax;
@@ -362,11 +363,22 @@ function cotasDaTrelica(r, {X0, X1, base, px, py, yVao}){
   vertical(iC, X1+(apoiosDif ? 50 : 24), noMeio ? "meio" : "máx.", 1);
   const passo = ent.x[1]-ent.x[0], iguais = ent.x.every((x,i)=>Math.abs(x-i*passo) < 1e-6);
   const vao = `vão ${m(g.L)}`, pain = `${N} painéis${iguais ? ` de ${m(passo)}` : ""}`;
-  traco(X0, yVao, X1, yVao);
-  [X0, X1].forEach(x=>{ traco(x, yVao-6, x, yVao+6); traco(x-4, yVao+4, x+4, yVao-4); });
-  svg += `<text class="dg-label ink" x="${(X0+X1)/2}" y="${yVao-7}" text-anchor="middle" font-size="12">${vao} · ${pain}</text>`;
+  const horizontal = (y, marcas, txt)=>{
+    traco(X0, y, X1, y);
+    marcas.forEach(x=>{ traco(x, y-4, x, y+6); traco(x-4, y+4, x+4, y-4); });
+    svg += `<text class="dg-label ink" x="${(X0+X1)/2}" y="${y-8}" text-anchor="middle" font-size="12">${txt}</text>`;
+  };
+  const trava = (y, nome, lb)=>{
+    const d = lb*(X1-X0)/g.L, marcas = [X0, X1], passaVao = lb > g.L+1e-6;
+    if(d >= 9) for(let x=X0+d; x<X1-1; x+=d) marcas.push(x);          // muito juntos: só as pontas
+    const txt = `banzo ${nome} travado a cada ${m(lb)}${passaVao ? " (maior que o vão)" : ""}`;
+    horizontal(y, marcas, txt);
+    return txt;
+  };
+  const ts = trava(48, "superior", ent.lbSup), ti = trava(yR+24, "inferior", ent.lbInf);
+  horizontal(yR+54, [X0, X1], `${vao} · ${pain}`);
   const alturas = `altura ${apoiosDif ? `nos apoios ${m(ent.h[0])} e ${m(ent.h[N])}` : `no apoio ${m(ent.h[0])}`} e ${noMeio ? "no meio" : "máxima"} ${m(ent.h[iC])}`;
-  return {svg, largura: apoiosDif ? 666 : 640, texto:`${vao}, ${pain}, ${alturas}`};
+  return {svg, largura: apoiosDif ? 666 : 640, texto:`${vao}, ${pain}, ${alturas}, ${ts}, ${ti}`};
 }
 
 function contaDaCarga(ent, c){
