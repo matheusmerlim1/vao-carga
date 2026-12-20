@@ -354,6 +354,7 @@ function qaDetalhado(perfil){
 }
 
 function ncRdDetalhado(perfil, KLxCm, KLyCm){
+  if(perfil.aberto) return ncAberto(perfil, KLxCm, KLyCm);
   const qs = perfil.tubo ? {Qs:1} : qsDetalhado(perfil);
   const qa = perfil.tubo ? qTubo(perfil) : qaDetalhado(perfil);
   const fy = fyDe(perfil);
@@ -474,7 +475,7 @@ const els = {
   trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
   treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
   familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  ...Object.fromEntries(["treFbs","treFbi","treFdi","treFmo","treAcoU","treAcoUField","treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -590,7 +591,8 @@ function dimH(y, x1, x2, label){
   return s;
 }
 
-function buildProfileSvg(perfil){
+function buildProfileSvg(perfil, giro){
+  if(perfil.aberto) return buildAbertoSvg(perfil, giro);
   if(perfil.tubo) return buildTuboSvg(perfil);
   const d = perfil.d, bf = perfil.bf, tf = perfil.tf, tw = perfil.tw, h = perfil.h;
   const mL = 64, mR = 64, mT = 28, mB = 52;   // folga para as cotas e os rótulos X/Y não serem cortados
@@ -2225,7 +2227,7 @@ async function coletarFiguras(r, model){
 
   await adicionar(diagramaSvgXml(), model.legendaDiagrama, 4600000);
   if(r.trelica){
-    for(const k of r.grupos) await adicionar(buildProfileSvg(r.sec[k]), `${GRUPOS_TRELICA[k]} — ${r.sec[k].bitola}, cotas em mm`, 1700000);
+    for(const k of r.grupos) await adicionar(secaoSvgGrupo(r, k), `${GRUPOS_TRELICA[k]} — ${r.sec[k].bitola}, cotas em mm`, 1700000);
     return figuras;
   }
   await adicionar(buildProfileSvg(r.perfil),
@@ -2292,6 +2294,7 @@ els.trussFields.addEventListener("input", ev=>{
   // mudar a base refaz só a parte editada que depende dela
   const id = ev.target.id;
   if(id === "treN") treEdit = novaEdicao();
+  if(id === "treAcoU") definirAcoAberto(els.treAcoU.value);
   if(id === "treN" || id === "treCarga") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
   if(ev.target.dataset.ponto) trePontos[ev.target.dataset.ponto] = Number(ev.target.value);
   if(id === "treL") treEdit.x = null;
@@ -2322,12 +2325,14 @@ function lerTrelica(){
     extras:treEdit.extras.map(x=>({G:x.G*TF_PER_KN, Q:x.Q*TF_PER_KN})), combos:treCombos,
     banzoCarga:els.treBanzo.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
     pontos:trePontos.length ? [...trePontos] : null,
-    familia:familiaAtual, fixos:trelicaFixos};
+    familia:familiaAtual, fixos:trelicaFixos,
+    familias:{bs:els.treFbs.value, bi:els.treFbi.value, di:els.treFdi.value, mo:els.treFmo.value}};
 }
 
 function recalcTrelica(){
   currentMode = "trelica";
   const ent = lerTrelica(), erro = validarTrelica(ent);
+  els.treAcoUField.hidden = !Object.values(ent.familias).some(Boolean);
   montarPontosTrelica(ent.x);
   if(erro){
     currentResults = []; sincronizarSelecao();
@@ -2453,7 +2458,7 @@ function buildPrintReportFor(r, idx, isRecommended){
     ${inputsHtml}
     <h2 class="pr-h2">${r.trelica ? `${p.bitola} — ${fmt(r.massaTotal,0)} kg` : `Perfil ${isRecommended ? "recomendado" : r.teste && !r.ok ? "verificado (NÃO atende)" : "selecionado"}: ${p.bitola} — ${fmt(p.massa,1)} kg/m`}</h2>
     <div class="pr-diagram${r.trelica ? " pr-trelica" : ""}">${els.diagramWrap.innerHTML}</div>
-    ${r.trelica ? `<div class="pr-secoes">${r.grupos.map(k=>`<figure>${buildProfileSvg(r.sec[k])}<figcaption>${GRUPOS_TRELICA[k]}<br>${r.sec[k].bitola}</figcaption></figure>`).join("")}</div>` : `<div class="profile-fig">${buildProfileSvg(p)}</div>`}
+    ${r.trelica ? `<div class="pr-secoes">${r.grupos.map(k=>`<figure>${secaoSvgGrupo(r, k)}<figcaption>${GRUPOS_TRELICA[k]}<br>${r.sec[k].bitola}</figcaption></figure>`).join("")}</div>` : `<div class="profile-fig">${buildProfileSvg(p)}</div>`}
     <div class="memorial-body">${memorialHtml}</div>
     <div class="pr-footer">Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Fonte dos dados de perfil: ${modeloDe(r).fonte}.</div>
   `;

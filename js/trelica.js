@@ -119,12 +119,20 @@ function influenciaTrelica(g){
 }
 const somaProd = (u, v)=> u.reduce((s,x,i)=> s + x*v[i], 0);
 
+// tipo de perfil de cada grupo: o da treliça ou o escolhido para o grupo ("Ud" = U deitado, "Up" = U em pé)
+function familiaGrupo(ent, k){ const c = (ent.familias || {})[k]; return !c ? ent.familia : c[0] === "U" ? "U" : c; }
+function listaGrupo(ent, k){ return [...FAMILIAS[familiaGrupo(ent, k)].lista()].sort((x,y)=> x.massa-y.massa); }
+function giroU(ent, k){ return (ent.familias || {})[k] === "Ud" ? (k === "bs" ? "baixo" : "cima") : ""; }
+function secaoSvgGrupo(r, k){ return buildProfileSvg(r.sec[k], giroU(r.ent, k)); }
+function nomePosicao(ent, k){ return {Ud:"U deitado", Up:"U em pé"}[(ent.familias || {})[k]] || ""; }
+
 /* ---------------- cálculo ---------------- */
 function calcularTrelica(ent){
   const g = geometriaTrelica(ent), infl = influenciaTrelica(g), nNos = g.nos.length, N = g.N;
   const banzo = ent.banzoCarga === "inf" ? g.inf : g.sup;
-  const lista = [...FAMILIAS[ent.familia].lista()].sort((x,y)=> x.massa-y.massa);
   const grupos = Object.keys(GRUPOS_TRELICA).filter(k=> g.barras.some(b=>b.g===k));
+  const listas = {}; grupos.forEach(k=>{ listas[k] = listaGrupo(ent, k); });
+  const interna = k => k === "di" || k === "mo";
 
   // carga de cada ação nos nós: largura de influência × carga linear, ou carga em kN nos pontos escolhidos, + cargas extras
   const nodais = {};
@@ -159,24 +167,28 @@ function calcularTrelica(ent){
   };
 
   const cacheNc = new Map();
+  // comprimentos na ordem dos eixos x e y do perfil: no U deitado o eixo y é que trabalha no plano da treliça
+  const eixos = b => giroU(ent, b.g) ? [b.Ly*100, b.Lx*100] : [b.Lx*100, b.Ly*100];
   const ncDe = (p, b)=>{
-    const ch = p.bitola+"|"+b.Lx.toFixed(5)+"|"+b.Ly.toFixed(5);
+    const [kx, ky] = eixos(b), ch = p.bitola+"|"+kx.toFixed(3)+"|"+ky.toFixed(3);
     if(!cacheNc.has(ch)){
-      const nc = ncRdDetalhado(p, b.Lx*100, b.Ly*100);
+      const nc = ncRdDetalhado(p, kx, ky);
       cacheNc.set(ch, {...nc, NcRd:nc.Nn/GAMA_A1});                // esforços já vêm majorados
     }
     return cacheNc.get(ch);
   };
   const verificarGrupo = (k, p, es)=>{
-    const NtRd = p.A*fyDe(p)/GAMA_A1;
+    const NtRd = p.aberto && interna(k) ? ntAberto(p) : p.A*fyDe(p)/GAMA_A1;
     let comp = null, trac = null, esbC = null, esbT = null;
     g.barras.forEach((b,i)=>{
       if(b.g !== k) return;
       let c = 0, t = 0, cc = null, ct = null;
       es.elu.forEach(x=>{ if(-x.N[i] > c+1e-9){ c = -x.N[i]; cc = x; } if(x.N[i] > t+1e-9){ t = x.N[i]; ct = x; } });
-      const lam = Math.max(b.Lx*100/p.rx, b.Ly*100/p.ry);
+      const [kx, ky] = eixos(b);
+      let lam = p.aberto === "L" ? Math.max(kx, ky)/p.rz : Math.max(kx/p.rx, ky/p.ry);
       if(c > 1e-6){
         const nc = ncDe(p, b), u = c/nc.NcRd;
+        if(p.aberto === "L") lam = nc.esbeltezMax;
         if(!comp || u > comp.u+1e-9) comp = {b, N:c, nc, u, caso:cc};
         if(!esbC || lam > esbC.lam+1e-9) esbC = {b, lam};
       } else if(!esbT || lam > esbT.lam+1e-9) esbT = {b, lam};
@@ -198,27 +210,31 @@ function calcularTrelica(ent){
   const piorFlecha = (sec, es)=> es.els.map(c=>flechaCaso(sec, c)).reduce((a,b)=> !a || Math.abs(b.cm) > Math.abs(a.cm) ? b : a, null);
 
   const fixos = {};
-  grupos.forEach(k=>{ const f = lista.find(p=>p.bitola === ent.fixos[k]); if(f) fixos[k] = f; });
-  const areaMin = {bs:0, bi:0}, largMin = {bs:0, bi:0}, areaMax = Math.max(...lista.map(p=>p.A));
-  const interna = k => k === "di" || k === "mo";
-  const largMax = sec => Math.min(sec.bs.bf, sec.bi.bf);
+  grupos.forEach(k=>{ const f = listas[k].find(p=>p.bitola === ent.fixos[k]); if(f) fixos[k] = f; });
+  const areaMin = {bs:0, bi:0}, largMin = {bs:0, bi:0}, areaMax = k => Math.max(...listas[k].map(p=>p.A));
+  // largura da barra interna e espaço no banzo. U e cantoneira entram por chapa de nó e não disputam largura;
+  // no U deitado a barra entra entre as abas; no U em pé ela encosta na face da alma
+  const largInt = p => p.aberto ? 0 : p.bf;
+  const vaga = (k, p)=> !p.aberto ? p.bf : giroU(ent, k) ? p.d-2*p.tf : Infinity;
+  const largMax = sec => Math.min(vaga("bs", sec.bs), vaga("bi", sec.bi));
   const limCm = ent.limite ? g.L*100/ent.limite : null;
   let sec = {...fixos}, falta = null, es, semFlecha = false;
   for(let it=0; it<80; it++){
     es = esforcos(sec);
     const novo = {...fixos};
     falta = null;
+    // depois de 30 voltas só engrossa: evita alternar entre dois perfis por causa do peso próprio
     for(const k of grupos){                // banzos primeiro: as barras internas não podem ser mais largas que eles
       if(novo[k]) continue;
-      novo[k] = lista.find(p=> p.A >= (areaMin[k]||0) && p.bf >= (largMin[k]||0) && (!interna(k) || p.bf <= largMax(novo)) && verificarGrupo(k, p, es).ok);
+      novo[k] = listas[k].find(p=> p.A >= (areaMin[k]||0) && (it < 30 || !sec[k] || p.massa >= sec[k].massa) && vaga(k, p) >= (largMin[k]||0) && (!interna(k) || largInt(p) <= largMax(novo)) && verificarGrupo(k, p, es).ok);
       if(!novo[k]){ falta = k; break; }
     }
     if(falta){
       // a barra interna que serve é mais larga que o banzo: alarga os banzos automáticos
-      const q = interna(falta) && lista.find(p=> verificarGrupo(falta, p, es).ok);
-      const estreitos = q ? ["bs","bi"].filter(k=> !fixos[k] && largMin[k] < q.bf && novo[k].bf < q.bf) : [];
+      const q = interna(falta) && listas[falta].find(p=> verificarGrupo(falta, p, es).ok);
+      const estreitos = q ? ["bs","bi"].filter(k=> !fixos[k] && largMin[k] < largInt(q) && vaga(k, novo[k]) < largInt(q)) : [];
       if(!estreitos.length) break;
-      estreitos.forEach(k=>{ largMin[k] = q.bf; });
+      estreitos.forEach(k=>{ largMin[k] = largInt(q); });
       continue;
     }
     const igual = grupos.every(k=> sec[k] === novo[k]);
@@ -228,13 +244,13 @@ function calcularTrelica(ent){
     const d = Math.abs(piorFlecha(sec, es).cm);
     if(d <= limCm) break;
     // flecha grande: engrossa os banzos que não foram fixados pelo usuário
-    const livres = ["bs","bi"].filter(k=> !fixos[k] && sec[k].A < areaMax*0.999);
+    const livres = ["bs","bi"].filter(k=> !fixos[k] && sec[k].A < areaMax(k)*0.999);
     if(!livres.length){
       if(!fixos.bs && !fixos.bi) break;
       areaMin.bs = areaMin.bi = 0; semFlecha = true;               // o banzo escolhido não deixa: não adianta exagerar o outro
       continue;
     }
-    livres.forEach(k=>{ areaMin[k] = Math.min(sec[k].A*Math.max(1.001, Math.min(1.15, d/limCm)), areaMax); });
+    livres.forEach(k=>{ areaMin[k] = Math.min(sec[k].A*Math.max(1.001, Math.min(1.15, d/limCm)), areaMax(k)); });
   }
   if(falta) return {falha:falta, ent, g, es};
 
@@ -242,10 +258,10 @@ function calcularTrelica(ent){
   const ver = {}; grupos.forEach(k=> ver[k] = verificarGrupo(k, sec[k], es));
   const fl = piorFlecha(sec, es);
   const okFlecha = !limCm || !fl || Math.abs(fl.cm) <= limCm;
-  const okLargura = ["di","mo"].every(k=> !sec[k] || sec[k].bf <= largMax(sec));
+  const okLargura = ["di","mo"].every(k=> !sec[k] || largInt(sec[k]) <= largMax(sec));
   const angs = g.barras.filter(b=>b.g==="di").map(b=> Math.atan2(Math.abs(b.dy), Math.abs(b.dx))*180/Math.PI);
   const opcoes = {};
-  grupos.forEach(k=>{ opcoes[k] = lista.map(p=>({p, ok:(!interna(k) || p.bf <= largMax(sec)) && verificarGrupo(k, p, es).ok})); });
+  grupos.forEach(k=>{ opcoes[k] = listas[k].map(p=>({p, ok:(!interna(k) || largInt(p) <= largMax(sec)) && verificarGrupo(k, p, es).ok})); });
   const reacoes = es.elu.flatMap(c=>[{R:c.RA, lado:"esquerdo", c}, {R:c.RB, lado:"direito", c}]);
   const massaTotal = es.peso*1000;
   const simetrica = es.casos.every(c=> Math.abs(c.RA-c.RB) < 1e-9*(1+Math.abs(c.RA))) &&
@@ -386,7 +402,7 @@ function descreveCarga(ent){
 }
 function modeloTrelica(r){
   const {ent, g, es, ver} = r, kn = (v,d=2)=> `${fmtNeg(v*KN_PER_TF,d)} kN`, sit = ok=> ok ? "ATENDE" : "NÃO ATENDE";
-  const p0 = r.sec.bs, info = "informado pelo usuário", comb = c=> `comb. ${c.i+1}`;
+  const usados = [...new Set(r.grupos.map(k=>familiaGrupo(ent, k)))], perfis = r.grupos.map(k=>r.sec[k]), info = "informado pelo usuário", comb = c=> `comb. ${c.i+1}`;
   const linear = v => `${fmt(v*KN_PER_TF,2)} ${unidadeCarga(ent)}`;
   const entradas = [
     ["—", "Tipo de treliça", (ent.editada ? "Editada, a partir de " : "") + TIPOS_TRELICA[ent.tipo], "selecionado pelo usuário"],
@@ -404,14 +420,17 @@ function modeloTrelica(r){
     ["δ_lim", "Limite de deslocamento", ent.limite ? `L/${ent.limite}` : "não verificado", "escolhido pelo usuário"],
   ];
   const constantes = [
-    ...(p0.tubo ? constantesTubo(p0) : [["f_y", "Resistência ao escoamento do aço", "3,45 tf/cm² = 345 MPa", "ASTM A572 Gr.50"]]),
+    ...["ret","circ"].flatMap(t=>{ const p = perfis.find(x=>x.tubo === t); return p ? constantesTubo(p) : []; }),
+    ...(perfis.some(p=>!p.tubo && !p.aberto) ? [["f_y", "Resistência ao escoamento do aço dos W/HP", "3,45 tf/cm² = 345 MPa", "ASTM A572 Gr.50"]] : []),
+    ...(perfis.some(p=>p.aberto) ? [["f_y ; f_u", "Escoamento e ruptura do aço dos U e cantoneiras", `${fmt(ACOS_ABERTO[acoAberto].fy*100,0)} e ${fmt(ACOS_ABERTO[acoAberto].fu*100,0)} MPa`, ACOS_ABERTO[acoAberto].nome],
+      ["G", "Módulo de elasticidade transversal", "770 tf/cm² ≈ 77 GPa", "NBR 8800:2008"]] : []),
     ["E", "Módulo de elasticidade do aço", "2000 tf/cm² ≈ 200 GPa", "NBR 8800:2008"],
     ["γ_a1", "Coeficiente de ponderação da resistência", "1,10", "NBR 8800:2008"],
     ["K", "Coeficiente de flambagem das barras", "1,00", "nós tratados como rótulas"],
     ["λ_lim", "Esbeltez máxima", "200 na compressão; 300 na tração", "NBR 8800:2008"],
   ];
   const props = r.grupos.map(k=>{ const p = r.sec[k];
-    return [GRUPOS_TRELICA[k], `${p.bitola} — ${fmt(p.massa,1)} kg/m${r.fixos[k] ? " (escolhido pelo usuário)" : ""}`, `A = ${fmt(p.A,2)} cm²; r_x = ${fmt(p.rx,2)} cm; r_y = ${fmt(p.ry,2)} cm`]; });
+    return [GRUPOS_TRELICA[k], `${p.bitola}${nomePosicao(ent, k) ? `, ${nomePosicao(ent, k)}` : ""} — ${fmt(p.massa,1)} kg/m${r.fixos[k] ? " (escolhido pelo usuário)" : ""}`, `A = ${fmt(p.A,2)} cm²; r_x = ${fmt(p.rx,2)} cm; r_y = ${fmt(p.ry,2)} cm` + (p.aberto === "L" ? `; r_z = ${fmt(p.rz,2)} cm` : "")]; });
 
   const secoes = [{titulo:"Cargas nos nós, reações e esforços", passos:[
     {id:"P", t:"Carga em cada nó do banzo carregado", f: ent.pontos ? "P = carga concentrada + carga extra do nó" : "P = q · (a_esq + a_dir)/2 + carga extra do nó",
@@ -434,7 +453,9 @@ function modeloTrelica(r){
       const {b, N, nc, u, caso} = v.comp;
       passos.push(
         {id:"C1"+k, t:`Barra comprimida que governa — ${b.nome}, ${comb(caso)}`, f:"L_x = comprimento da barra      L_y = distância entre travamentos laterais",
-         s:`N_sd = ${kn(N)}`, r:`L_x = ${fmt(b.Lx,2)} m     L_y = ${fmt(b.Ly,2)} m`},
+         s:`N_sd = ${kn(N)}`, r:`L_x = ${fmt(b.Lx,2)} m     L_y = ${fmt(b.Ly,2)} m`,
+         n: giroU(ent, k) ? "U deitado: no plano da treliça a barra flamba em torno do eixo y do perfil; fora do plano, em torno do x." : undefined},
+        ...(p.aberto ? passosNeAberto(p, nc).map((x,i)=>({id:"P"+i+k, ...x})) : []),
         {id:"C2"+k, t:"Flambagem local e carga crítica", f:"N_e = menor carga crítica elástica      λ₀ = √(Q·A·f_y/N_e)",
          s:`Q = ${fmt(nc.Q,3)}     N_e = ${fmt(nc.Ne,2)} tf (eixo ${nc.eixoGovernante})`, r:`λ₀ = ${fmt(nc.lambda0,3)}     χ = ${fmt(nc.chi,4)}`,
          n:"χ = 0,658^(λ₀²) até λ₀ = 1,5; acima disso, χ = 0,877/λ₀²."},
@@ -444,16 +465,18 @@ function modeloTrelica(r){
       resumo.push([`${nome} — compressão`, `N_sd = ${kn(N)} (${comb(caso)})`, `N_c,Rd = ${kn(nc.NcRd)}`, `${fmt(u*100,1)} %`, sit(u<=1)]);
     }
     if(v.trac){
-      const {b, N, u, caso} = v.trac;
-      passos.push({id:"T"+k, t:`Verificação à tração — barra ${b.nome}, ${comb(caso)}`, f:"N_t,Rd = A·f_y/1,10 ≥ N_sd",
-        s:`N_t,Rd = ${fmt(p.A,2)} × ${fmt(fy,2)} / 1,10     N_sd = ${kn(N)}`,
+      const {b, N, u, caso} = v.trac, lig = p.aberto && (k === "di" || k === "mo");
+      passos.push({id:"T"+k, t:`Verificação à tração — barra ${b.nome}, ${comb(caso)}`, 
+        f: lig ? "N_t,Rd = mín(A·f_y/1,10 ; 0,60·A·f_u/1,35) ≥ N_sd" : "N_t,Rd = A·f_y/1,10 ≥ N_sd",
+        s:(lig ? `mín(${fmt(p.A,2)} × ${fmt(fy,2)}/1,10 ; 0,60 × ${fmt(p.A,2)} × ${fmt(p.fu,2)}/1,35)` : `N_t,Rd = ${fmt(p.A,2)} × ${fmt(fy,2)} / 1,10`) + `     N_sd = ${kn(N)}`,
         r:`N_t,Rd = ${kn(v.NtRd)}   →  aproveitamento ${fmt(u*100,1)} %`, ok:u<=1,
-        n:"Escoamento da seção bruta. A ruptura na seção líquida depende da ligação e deve ser verificada com ela."});
+        n: lig ? "C_t = 0,60 é o menor valor aceito pela norma (5.2.5) e cobre a ligação por parte da seção. Vale para ligação soldada; com furos, verificar a seção líquida."
+          : "Escoamento da seção bruta. A ruptura na seção líquida depende da ligação e deve ser verificada com ela."});
       resumo.push([`${nome} — tração`, `N_sd = ${kn(N)} (${comb(caso)})`, `N_t,Rd = ${kn(v.NtRd)}`, `${fmt(u*100,1)} %`, sit(u<=1)]);
     }
     const e = [[v.esbC, 200], [v.esbT, 300]].filter(([x])=>x).map(([x,lim])=>({nome:x.b.nome, lam:x.lam, lim}));
     const uE = Math.max(...e.map(x=>x.lam/x.lim));
-    passos.push({id:"E"+k, t:"Esbeltez", f:"λ = maior entre L_x/r_x e L_y/r_y", s:"barras comprimidas: 200; barras só tracionadas: 300",
+    passos.push({id:"E"+k, t:"Esbeltez", f: p.aberto === "L" ? "compressão: KL/r equivalente      tração: L/r_z" : "λ = maior L/r entre os dois eixos", s:"barras comprimidas: 200; barras só tracionadas: 300",
       r:e.map(x=>`${x.nome}: ${fmt(x.lam,1)} (limite ${x.lim})`).join("   ·   "), ok:v.okEsb});
     resumo.push([`${nome} — esbeltez`, e.map(x=>fmt(x.lam,1)).join(" ; "), e.map(x=>x.lim).join(" ; "), `${fmt(uE*100,1)} %`, sit(v.okEsb)]);
     secoes.push({titulo:`${nome} — ${p.bitola}`, passos});
@@ -495,8 +518,8 @@ function modeloTrelica(r){
   ];
   return {
     modo:"trelica", titulo:"Memorial de cálculo — treliça plana biapoiada", perfil:r.perfil, rotuloPerfil:"Estrutura",
-    tituloProps:"Perfis de cada grupo de barras", fonte:FAMILIAS[ent.familia].fonte,
-    subtitulo:`NBR 8800:2008 · L = ${fmt(g.L,2)} m · ${g.N} painéis · ${ent.combos.length} combinações · ${FAMILIAS[ent.familia].nome}`,
+    tituloProps:"Perfis de cada grupo de barras", fonte:[...new Set(usados.map(f=>FAMILIAS[f].fonte))].join("; "),
+    subtitulo:`NBR 8800:2008 · L = ${fmt(g.L,2)} m · ${g.N} painéis · ${ent.combos.length} combinações · ${usados.map(f=>FAMILIAS[f].nome).join(", ")}`,
     entradas, constantes, props, resumo, secoes, saidas, tabelas, ok:r.ok,
     conclusao: r.ok ? "A treliça atende às verificações feitas para os dados informados. Ligações, ruptura na seção líquida e estabilidade do conjunto devem ser verificadas à parte."
       : "A treliça NÃO atende a todas as verificações para os dados informados.",
@@ -514,6 +537,11 @@ function avisosTrelica(r){
   if(r.ent.cargas.V2 > 0 && !r.es.elu.some(c=>c.c.V2 > 0)) av.push("Há vento de pressão informado, mas nenhuma combinação de resistência o considera.");
   if(r.angs.some(x=> x < 30 || x > 60)) av.push(`Há diagonais com inclinação entre ${fmt(Math.min(...r.angs),0)}° e ${fmt(Math.max(...r.angs),0)}°. O ideal é de 30° a 60°: ajuste a altura ou os painéis.`);
   if(r.Rmin.R < -1e-6) av.push(`A treliça tende a levantar: ancore o apoio para ${fmt(-r.Rmin.R*KN_PER_TF,1)} kN (valor de cálculo, apoio ${r.Rmin.lado}).`);
+  const ab = k => r.sec[k] && r.sec[k].aberto, int = ["di","mo"];
+  if(["bs","bi"].some(k=>(r.ent.familias || {})[k] === "Up")) av.push("U em pé: a ligação só pela alma fica fora do centro do perfil. Esse momento não está na conta.");
+  if(int.some(k=>ab(k) === "U")) av.push("Diagonal ou montante em U: a conta supõe a carga no centro do perfil, com as duas abas ligadas. Se ligar só pela alma, verifique o momento à parte.");
+  if(int.some(k=>ab(k) === "L")) av.push("Cantoneira simples: ligue a mesma aba nas duas pontas, com solda ou pelo menos dois parafusos.");
+  if(int.some(k=>ab(k) === "2L")) av.push(`Cantoneira dupla: afastada ${VAO_2L} mm pela chapa de nó e presa por espaçadores ao longo da barra. Entre espaçadores, L/r_z de cada cantoneira deve ser no máximo metade da esbeltez do conjunto.`.replace("r_z", "r<sub>z</sub>"));
   av.push("Cargas só nos nós. Ligações entre barras, ruptura na seção líquida e estabilidade do conjunto não são verificadas.");
   return av;
 }
@@ -526,12 +554,12 @@ function renderTrelica(r){
     currentResults = []; sincronizarSelecao();
     els.resMeta.textContent = "";
     // mantém as listas na tela: a falha pode vir de um perfil escolhido à mão
-    const lista = [...FAMILIAS[r.ent.familia].lista()].sort((a,b)=>a.massa-b.massa).map(p=>({p}));
-    const fixos = Object.keys(r.ent.fixos).filter(k=> r.ent.fixos[k] && lista.some(o=>o.p.bitola === r.ent.fixos[k]));
+    const listaDe = k => listaGrupo(r.ent, k).map(p=>({p}));
+    const fixos = Object.keys(r.ent.fixos).filter(k=> r.ent.fixos[k] && listaDe(k).some(o=>o.p.bitola === r.ent.fixos[k]));
     els.cards.innerHTML = `<div class="empty"><h3>Nenhum perfil atende</h3>
-      <p>Nenhum dos ${FAMILIAS[r.ent.familia].nome} da base atende para este grupo: ${GRUPOS_TRELICA[r.falha].toLowerCase()}.</p>
+      <p>Nenhum item da lista de ${FAMILIAS[familiaGrupo(r.ent, r.falha)].nome} atende para este grupo: ${GRUPOS_TRELICA[r.falha].toLowerCase()}.</p>
       <ul><li>Aumente a altura da treliça, ou</li><li>Reduza a distância entre travamentos laterais, ou</li><li>Reduza a carga ou use outro tipo de perfil${fixos.length ? ", ou" : "."}</li>${fixos.length ? "<li>Troque o perfil escolhido à mão, abaixo.</li>" : ""}</ul>
-      ${fixos.map(k=>escolha(k, lista, r.ent.fixos[k])).join("")}</div>`;
+      ${fixos.map(k=>escolha(k, listaDe(k), r.ent.fixos[k])).join("")}</div>`;
     return;
   }
   currentResults = [r];
@@ -545,9 +573,9 @@ function renderTrelica(r){
       ${avisosTrelica(r).map(t=>`<div class="flt-note"><span aria-hidden="true">⚠</span><span>${t}</span></div>`).join("")}`;
   const grupos = r.grupos.map(k=>{
     const v = r.ver[k], p = v.perfil, c = v.comp, t = v.trac;
-    return cartao("", GRUPOS_TRELICA[k], `${p.bitola} · ${fmt(p.massa,1)} kg/m`, v.ok, `
+    return cartao("", GRUPOS_TRELICA[k], `${p.bitola}${nomePosicao(r.ent, k) ? ` (${nomePosicao(r.ent, k)})` : ""} · ${fmt(p.massa,1)} kg/m`, v.ok, `
       ${escolha(k, r.opcoes[k], r.fixos[k] ? p.bitola : "")}
-      <div class="profile-fig">${buildProfileSvg(p)}</div>
+      <div class="profile-fig">${secaoSvgGrupo(r, k)}</div>
       <div class="checks">
         ${c ? `<div class="check"><div class="label">Compressão</div><div class="value">${fmt(c.N*KN_PER_TF,1)} / ${fmt(c.nc.NcRd*KN_PER_TF,1)} kN</div><div class="sub">${fmt(c.u*100,0)}% · barra ${c.b.nome}, combinação ${c.caso.i+1}</div>${pill(c.u<=1)}</div>` : ""}
         ${t ? `<div class="check"><div class="label">Tração</div><div class="value">${fmt(t.N*KN_PER_TF,1)} / ${fmt(v.NtRd*KN_PER_TF,1)} kN</div><div class="sub">${fmt(t.u*100,0)}% · barra ${t.b.nome}, combinação ${t.caso.i+1}</div>${pill(t.u<=1)}</div>` : ""}

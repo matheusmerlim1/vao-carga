@@ -74,7 +74,7 @@ const FAMILIAS = {
   circ:{nome:"tubos circulares", fonte:FONTE_TUBO, lista:()=>TUBOS.filter(p=>p.tubo==="circ")},
 };
 function familiaDe(p){ return FAMILIAS[p.tubo || "w"]; }
-function fyDe(p){ return p.tubo ? p.fy : FY; }
+function fyDe(p){ return p.fy || FY; }
 
 /* ---------------- flexão (Anexo G) ---------------- */
 function mrdTubo(p, LbCm){
