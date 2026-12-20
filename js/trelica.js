@@ -60,6 +60,16 @@ function formaTrelica(b, ed){
   });
   return {x, h, diag};
 }
+const media = v => v.reduce((s,x)=>s+x, 0)/v.length;
+/* inclinação de cada diagonal com a horizontal, em graus, na treliça sem edição */
+function angulosDiagonais(b, N){
+  const f = formaTrelica({...b, N}, {}), passo = b.L/N;
+  return f.diag.map((d,i)=> Math.min(f.h[i], f.h[i+1]) > 1e-9 ? f.h[d === "desce" ? i : i+1] : 0).filter(h=> h > 0).map(h=> Math.atan2(h, passo)*180/Math.PI);
+}
+function textoAngulos(angs){
+  const a = Math.min(...angs), b = Math.max(...angs);
+  return b-a < 0.05 ? `a ${fmt(a,1)}°` : `de ${fmt(a,1)}° a ${fmt(b,1)}°`;
+}
 function validarTrelica(e){
   if(!(e.L > 0) || !(e.H > 0)) return "Vão e altura no meio precisam ser maiores que zero.";
   if(!(e.lbSup > 0) || !(e.lbInf > 0)) return "Os travamentos laterais precisam ser maiores que zero.";
@@ -261,14 +271,14 @@ function calcularTrelica(ent){
     }
     livres.forEach(k=>{ areaMin[k] = Math.min(sec[k].A*Math.max(1.001, Math.min(1.15, d/limCm)), areaMax(k)); });
   }
-  if(falta) return {falha:falta, ent, g, es};
+  const angs = g.barras.filter(b=>b.g==="di").map(b=> Math.atan2(Math.abs(b.dy), Math.abs(b.dx))*180/Math.PI);
+  if(falta) return {falha:falta, ent, g, es, angs};
 
   es = esforcos(sec);
   const ver = {}; grupos.forEach(k=> ver[k] = verificarGrupo(k, sec[k], es));
   const fl = piorFlecha(sec, es);
   const okFlecha = !limCm || !fl || Math.abs(fl.cm) <= limCm;
   const okLargura = ["di","mo"].every(k=> !sec[k] || largInt(sec[k]) <= largMax(sec));
-  const angs = g.barras.filter(b=>b.g==="di").map(b=> Math.atan2(Math.abs(b.dy), Math.abs(b.dx))*180/Math.PI);
   const opcoes = {};
   grupos.forEach(k=>{ opcoes[k] = listas[k].map(p=>({p, ok:(!interna(k) || largInt(p) <= largMax(sec)) && verificarGrupo(k, p, es).ok})); });
   const reacoes = es.elu.flatMap(c=>[{R:c.RA, lado:"esquerdo", c}, {R:c.RB, lado:"direito", c}]);
@@ -362,7 +372,7 @@ function cotasDaTrelica(r, {X0, X1, base, px, py, yR}){
   if(apoiosDif) vertical(N, X1+24, "apoio", 1);
   vertical(iC, X1+(apoiosDif ? 50 : 24), noMeio ? "meio" : "máx.", 1);
   const passo = ent.x[1]-ent.x[0], iguais = ent.x.every((x,i)=>Math.abs(x-i*passo) < 1e-6);
-  const vao = `vão ${m(g.L)}`, pain = `${N} painéis${iguais ? ` de ${m(passo)}` : ""}`;
+  const vao = `vão ${m(g.L)}`, pain = `${N} painéis${iguais ? ` de ${m(passo)}` : ""}${r.angs && r.angs.length ? ` · diagonais ${textoAngulos(r.angs)}` : ""}`;
   const horizontal = (y, marcas, txt)=>{
     traco(X0, y, X1, y);
     marcas.forEach(x=>{ traco(x, y-4, x, y+6); traco(x-4, y+4, x+4, y-4); });
@@ -475,6 +485,7 @@ function modeloTrelica(r){
     ["L", "Vão entre apoios", `${fmt(g.L,2)} m`, info],
     ["H", "Altura máxima / nos apoios", `${fmt(Math.max(...ent.h),2)} m / ${fmt(ent.h[0],2)} e ${fmt(ent.h[g.N],2)} m`, info],
     ["n", "Número de painéis", String(g.N), info],
+    ...(r.angs.length ? [["θ", "Ângulo das diagonais com a horizontal", textoAngulos(r.angs).replace(/^a /, ""), "calculado pela altura e pelo painel"]] : []),
     ["—", "Forma da carga", descreveCarga(ent), "selecionado pelo usuário"],
     ["G", "Carga permanente", linear(ent.cargas.G), info],
     ["Q", "Sobrecarga", linear(ent.cargas.Q), info],

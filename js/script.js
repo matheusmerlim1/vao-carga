@@ -479,7 +479,7 @@ const els = {
   trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
   treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
   familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treAcoU","treAcoUField","treVao","treVaoField","treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  ...Object.fromEntries(["treAcoU","treAcoUField","treVao","treVaoField","treTipo","treL","treH","treH0","treModoN","treAng","treAngField","treN","treNField","trePaineisInfo","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -2297,11 +2297,12 @@ els.treLbi.addEventListener("input", ()=>{ treLbiTocado = true; });
 els.trussFields.addEventListener("input", ev=>{
   // mudar a base refaz só a parte editada que depende dela
   const id = ev.target.id;
-  if(id === "treN") treEdit = novaEdicao();
+  const mudouN = id === "treN" || (["treModoN","treAng","treL","treH","treH0","treTipo"].includes(id) && painelPeloAngulo());
+  if(mudouN) treEdit = novaEdicao();
   if(id === "treVao") definirVao2L(parseFloat(els.treVao.value));
   if(id === "treAcoU") definirAcoAberto(els.treAcoU.value);
   if(ev.target.name === "treForma") els.treCarga.value = ev.target.value;
-  if(id === "treN" || ev.target.name === "treForma") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
+  if(mudouN || ev.target.name === "treForma") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
   if(ev.target.dataset.ponto) trePontos[ev.target.dataset.ponto] = Number(ev.target.value);
   if(id === "treL") treEdit.x = null;
   if(id === "treH" || id === "treH0") treEdit.h = null;
@@ -2322,6 +2323,33 @@ els.cards.addEventListener("change", ev=>{
   const sel = document.getElementById(tipo ? "tip_"+tipo : "tre_"+grupo);      // os cartões foram refeitos: devolve o foco
   if(sel) sel.focus({preventScroll:true});
 });
+
+function anguloPedido(){
+  const a = parseFloat(els.treAng.value);
+  return els.treModoN.value === "ang" && a >= 20 && a <= 75 ? a : null;
+}
+/* No modo ângulo, escolhe o número de painéis com a inclinação média mais próxima da pedida. Diz se mudou. */
+function painelPeloAngulo(){
+  const alvo = anguloPedido(), num = el => parseFloat(el.value) || 0, antes = els.treN.value;
+  const b = {tipo:els.treTipo.value, L:num(els.treL), H:num(els.treH), hApoio:Math.max(0, num(els.treH0))};
+  if(!alvo || !(b.L > 0) || !(b.H > 0)) return false;
+  const dif = [...els.treN.options].map(o=>({v:o.value, d:Math.abs(media(angulosDiagonais(b, Number(o.value))) - alvo)}));
+  els.treN.value = dif.reduce((a,c)=> c.d < a.d-1e-9 ? c : a).v;
+  return els.treN.value !== antes;
+}
+function mostrarPaineis(r){
+  const porAngulo = els.treModoN.value === "ang";
+  els.treAngField.hidden = !porAngulo; els.treNField.hidden = porAngulo;
+  let txt = "";
+  if(porAngulo && !anguloPedido()) txt = "Digite um ângulo entre 20 e 75 graus. ";
+  if(r && r.angs.length){
+    txt += `${porAngulo ? `Resultado: ${r.g.N} painéis, diagonais` : "Diagonais"} ${textoAngulos(r.angs)}.`;
+    const alvo = anguloPedido();
+    if(alvo && !r.ent.editada && Math.abs(media(r.angs)-alvo) >= 0.5) txt += ` ${r.angs.every(a=>Math.abs(a-r.angs[0]) < 0.05) ? "É o ângulo" : "É a média"} mais perto de ${fmt(alvo, alvo%1 ? 1 : 0)}° com número par de painéis, de 4 a 20. Para acertar o ângulo, mude a altura.`;
+    else if(!porAngulo) txt += " O ideal é de 30° a 60°.";
+  }
+  els.trePaineisInfo.textContent = txt;
+}
 
 function lerTrelica(){
   const num = el => parseFloat(el.value) || 0;
@@ -2346,12 +2374,14 @@ function recalcTrelica(){
   els.treAcoUField.hidden = !Object.values(ent.familias).some(f=> /^(U|L|2L|Ch)/.test(f));
   montarPontosTrelica(ent.x);
   if(erro){
+    mostrarPaineis(null);
     currentResults = []; sincronizarSelecao();
     els.moreBtn.hidden = true; els.resMeta.textContent = ""; els.diagramWrap.innerHTML = "";
     els.cards.innerHTML = `<div class="empty"><h3>Revise a treliça</h3><p>${erro}</p></div>`;
     return;
   }
   const r = calcularTrelica(ent);
+  mostrarPaineis(r);
   montarVerCombos(r);
   els.diagramWrap.innerHTML = buildTrelicaSvg(r, Number(els.treVer.value) || 0);
   renderTrelica(r);
