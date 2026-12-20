@@ -204,6 +204,8 @@ fieldset{border:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8
 
 .mode-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
 .tre-escolha{margin-top:12px;}
+#trePontos:empty{display:none;}
+#trePontos .field + .field{margin-top:12px;}
 #testeRes .veredito{margin:10px 0 0;}
 .badge.passa{background:var(--good-soft);color:var(--good);}
 .badge.nao-passa{background:var(--bad-soft);color:var(--bad);}

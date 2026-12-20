@@ -26,6 +26,26 @@ function novaEdicao(){ return {x:null, h:null, diag:null, extras:[]}; }
 let treEdit = novaEdicao();
 
 // posição dos nós, alturas e diagonais: o modelo escolhido, ou o que o usuário editou
+// nós que recebem as cargas concentradas: os mais próximos do meio, dos terços ou dos quartos do vão
+let trePontos = [];
+function pontosPadrao(n, N){
+  return Array.from({length:n}, (_,i)=>{
+    const k = i+1, esq = 2*k <= n+1;                               // o lado direito é espelhado
+    const no = Math.round(N*(esq ? k : n+1-k)/(n+1));
+    return esq ? no : N-no;
+  });
+}
+function montarPontosTrelica(x){
+  const campos = [...els.trePontos.querySelectorAll("select")], n = Number(els.treCarga.value), N = x.length-1;
+  const texto = i => `Nó ${i} (${isFinite(x[i]) ? fmt(x[i],2) : "—"} m)`;
+  if(campos.length === n && (!n || campos[0].options.length === N+1))      // só atualiza, para não perder o foco
+    campos.forEach((c,j)=>{ [...c.options].forEach((o,i)=>{ o.text = texto(i); }); c.value = trePontos[j]; });
+  else els.trePontos.innerHTML = trePontos.map((no,j)=>`<div class="field"><label for="trePonto${j}">${n > 1 ? `Posição da carga ${j+1}` : "Posição da carga"}</label><select id="trePonto${j}" data-ponto="${j}">${x.map((_,i)=>`<option value="${i}"${i===no ? " selected" : ""}>${texto(i)}</option>`).join("")}</select></div>`).join("");
+  els.trussFields.querySelectorAll("[data-uni]").forEach(u=>{ u.textContent = n ? "kN" : "kN/m"; });
+  els.treCargaAjuda.textContent = n ? `${n > 1 ? "Os valores abaixo são de cada carga, em kN." : "Os valores abaixo são em kN."} A carga entra sempre em um nó; troque o nó se precisar.`
+    : "Os valores abaixo são por metro de treliça.";
+}
+
 function formaTrelica(b, ed){
   const x = ed.x || Array.from({length:b.N+1}, (_,i)=> +(i*b.L/b.N).toFixed(6));
   const h = ed.h || Array.from({length:b.N+1}, (_,i)=> b.hApoio + (b.H-b.hApoio)*(1-Math.abs(2*i/b.N-1)));
@@ -106,13 +126,14 @@ function calcularTrelica(ent){
   const lista = [...FAMILIAS[ent.familia].lista()].sort((x,y)=> x.massa-y.massa);
   const grupos = Object.keys(GRUPOS_TRELICA).filter(k=> g.barras.some(b=>b.g===k));
 
-  // carga de cada ação nos nós: largura de influência × carga linear + cargas extras
+  // carga de cada ação nos nós: largura de influência × carga linear, ou carga em kN nos pontos escolhidos, + cargas extras
   const nodais = {};
   Object.keys(ent.cargas).forEach(a=>{
     const v = nodais[a] = new Array(nNos).fill(0);
     banzo.forEach((no,i)=>{
       const faixa = ((i > 0 ? ent.x[i]-ent.x[i-1] : 0) + (i < N ? ent.x[i+1]-ent.x[i] : 0))/2;
-      v[no] += ent.cargas[a]*faixa + ((ent.extras[i] && ent.extras[i][a]) || 0);
+      const vezes = ent.pontos ? ent.pontos.filter(p=>p===i).length : faixa;
+      v[no] += ent.cargas[a]*vezes + ((ent.extras[i] && ent.extras[i][a]) || 0);
     });
   });
 
@@ -313,7 +334,7 @@ function montarEditorTrelica(){
       <td><button class="ed-btn" type="button" data-remover="${i}" aria-label="Remover a combinação ${i+1}">Remover</button></td></tr>`).join("");
   els.treEditor.innerHTML = `
     <details${abertos[0] ? " open" : ""}><summary>Editar a treliça: nós, alturas, diagonais e cargas</summary>
-      <p class="help">Os números dos nós são os do desenho. Altura 0 na ponta junta os dois banzos. As cargas extras somam à carga distribuída, no banzo que recebe a carga; valor negativo age para cima. A diagonal é a do painel à direita do nó.</p>
+      <p class="help">Os números dos nós são os do desenho. Altura 0 na ponta junta os dois banzos. As cargas extras somam às cargas do painel, no banzo que recebe a carga; valor negativo age para cima. A diagonal é a do painel à direita do nó.</p>
       <div class="ed-wrap" tabindex="0" role="region" aria-label="Editar os nós da treliça"><table class="ed-tab"><thead><tr><th scope="col">Nó</th><th scope="col">Posição (m)</th><th scope="col">Altura (m)</th><th scope="col">Permanente extra (kN)</th><th scope="col">Sobrecarga extra (kN)</th><th scope="col">Diagonal</th></tr></thead><tbody>${nos}</tbody></table></div>
       <button class="ed-btn" type="button" data-acao="forma">Voltar ao modelo padrão</button>
     </details>
@@ -358,15 +379,21 @@ function ligarEditorTrelica(){
 }
 
 /* ---------------- memorial ---------------- */
+function unidadeCarga(ent){ return !ent.pontos ? "kN/m" : ent.pontos.length > 1 ? "kN em cada ponto" : "kN"; }
+function descreveCarga(ent){
+  return !ent.pontos ? "distribuída" : `${ent.pontos.length > 1 ? ent.pontos.length+" cargas concentradas" : "1 carga concentrada"}: ` +
+    ent.pontos.map(i=>`nó ${i} (${fmt(ent.x[i],2)} m)`).join(", ");
+}
 function modeloTrelica(r){
   const {ent, g, es, ver} = r, kn = (v,d=2)=> `${fmtNeg(v*KN_PER_TF,d)} kN`, sit = ok=> ok ? "ATENDE" : "NÃO ATENDE";
   const p0 = r.sec.bs, info = "informado pelo usuário", comb = c=> `comb. ${c.i+1}`;
-  const linear = v => `${fmt(v*KN_PER_TF,2)} kN/m`;
+  const linear = v => `${fmt(v*KN_PER_TF,2)} ${unidadeCarga(ent)}`;
   const entradas = [
     ["—", "Tipo de treliça", (ent.editada ? "Editada, a partir de " : "") + TIPOS_TRELICA[ent.tipo], "selecionado pelo usuário"],
     ["L", "Vão entre apoios", `${fmt(g.L,2)} m`, info],
     ["H", "Altura máxima / nos apoios", `${fmt(Math.max(...ent.h),2)} m / ${fmt(ent.h[0],2)} e ${fmt(ent.h[g.N],2)} m`, info],
     ["n", "Número de painéis", String(g.N), info],
+    ["—", "Forma da carga", descreveCarga(ent), "selecionado pelo usuário"],
     ["G", "Carga permanente", linear(ent.cargas.G), info],
     ["Q", "Sobrecarga", linear(ent.cargas.Q), info],
     ["V1", "Vento de sucção (para cima)", linear(-ent.cargas.V1), info],
@@ -387,8 +414,8 @@ function modeloTrelica(r){
     return [GRUPOS_TRELICA[k], `${p.bitola} — ${fmt(p.massa,1)} kg/m${r.fixos[k] ? " (escolhido pelo usuário)" : ""}`, `A = ${fmt(p.A,2)} cm²; r_x = ${fmt(p.rx,2)} cm; r_y = ${fmt(p.ry,2)} cm`]; });
 
   const secoes = [{titulo:"Cargas nos nós, reações e esforços", passos:[
-    {id:"P", t:"Carga em cada nó do banzo carregado", f:"P = q · (a_esq + a_dir)/2 + carga extra do nó",
-     s:"a_esq e a_dir são os painéis dos dois lados do nó; nas pontas só existe um", r:"uma parcela para cada ação: permanente, sobrecarga e vento",
+    {id:"P", t:"Carga em cada nó do banzo carregado", f: ent.pontos ? "P = carga concentrada + carga extra do nó" : "P = q · (a_esq + a_dir)/2 + carga extra do nó",
+     s: ent.pontos ? descreveCarga(ent) : "a_esq e a_dir são os painéis dos dois lados do nó; nas pontas só existe um", r:"uma parcela para cada ação: permanente, sobrecarga e vento",
      n:"A carga precisa chegar nos nós (terças ou vigas apoiadas neles). Carga no meio da barra causa flexão no banzo, que não é verificada aqui."},
     {id:"pp", t:"Peso próprio da treliça", f:"PP = Σ massa · comprimento", s:"metade do peso de cada barra em cada nó da ponta",
      r:`PP = ${fmt(r.massaTotal,0)} kg = ${kn(es.peso)}`, n:"Sem chapas de nó, soldas e parafusos."},

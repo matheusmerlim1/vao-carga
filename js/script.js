@@ -474,7 +474,7 @@ const els = {
   trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
   treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
   familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treTipo","treL","treH","treH0","treN","treBanzo","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  ...Object.fromEntries(["treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -2292,6 +2292,8 @@ els.trussFields.addEventListener("input", ev=>{
   // mudar a base refaz só a parte editada que depende dela
   const id = ev.target.id;
   if(id === "treN") treEdit = novaEdicao();
+  if(id === "treN" || id === "treCarga") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
+  if(ev.target.dataset.ponto) trePontos[ev.target.dataset.ponto] = Number(ev.target.value);
   if(id === "treL") treEdit.x = null;
   if(id === "treH" || id === "treH0") treEdit.h = null;
   if(id === "treTipo") treEdit.diag = null;
@@ -2319,12 +2321,14 @@ function lerTrelica(){
     cargas:{G:num(els.treG)*TF_PER_KN, Q:num(els.treQ)*TF_PER_KN, V1:-num(els.treV1)*TF_PER_KN, V2:num(els.treV2)*TF_PER_KN},
     extras:treEdit.extras.map(x=>({G:x.G*TF_PER_KN, Q:x.Q*TF_PER_KN})), combos:treCombos,
     banzoCarga:els.treBanzo.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
+    pontos:trePontos.length ? [...trePontos] : null,
     familia:familiaAtual, fixos:trelicaFixos};
 }
 
 function recalcTrelica(){
   currentMode = "trelica";
   const ent = lerTrelica(), erro = validarTrelica(ent);
+  montarPontosTrelica(ent.x);
   if(erro){
     currentResults = []; sincronizarSelecao();
     els.moreBtn.hidden = true; els.resMeta.textContent = ""; els.diagramWrap.innerHTML = "";
@@ -2426,8 +2430,8 @@ function buildPrintReportFor(r, idx, isRecommended){
     inputsHtml = `<div class="pr-inputs">
       <div><b>Verificação:</b> ${p.bitola}</div>
       <div><b>Altura no meio / no apoio:</b> ${r.ent.editada ? "editadas, ver memorial" : `${fmt(r.ent.H,2)} m / ${fmt(r.ent.hApoio,2)} m`}</div>
-      <div><b>Permanente / sobrecarga:</b> ${fmt(r.ent.cargas.G*KN_PER_TF,2)} / ${fmt(r.ent.cargas.Q*KN_PER_TF,2)} kN/m</div>
-      <div><b>Vento sucção / pressão:</b> ${fmt(-r.ent.cargas.V1*KN_PER_TF,2)} / ${fmt(r.ent.cargas.V2*KN_PER_TF,2)} kN/m</div>
+      <div><b>Permanente / sobrecarga:</b> ${fmt(r.ent.cargas.G*KN_PER_TF,2)} / ${fmt(r.ent.cargas.Q*KN_PER_TF,2)} ${unidadeCarga(r.ent)}</div>
+      <div><b>Vento sucção / pressão:</b> ${fmt(-r.ent.cargas.V1*KN_PER_TF,2)} / ${fmt(r.ent.cargas.V2*KN_PER_TF,2)} ${unidadeCarga(r.ent)}</div>
     </div>`;
     memorialHtml = renderModeloHtml(modeloTrelica(r), idx, {exportar:false});
   } else {

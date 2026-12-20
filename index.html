@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%97%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Vão &amp; Carga</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261220">
+<link rel="stylesheet" href="css/style.css?v=20261220b">
 
 </head>
 <body>
@@ -263,19 +263,32 @@
         </div>
 
         <div class="field">
+          <label for="treCarga">Forma da carga</label>
+          <select id="treCarga">
+            <option value="0" selected>Distribuída (kN/m)</option>
+            <option value="1">1 carga, no meio (kN)</option>
+            <option value="2">2 cargas, nos terços (kN)</option>
+            <option value="3">3 cargas, nos quartos (kN)</option>
+          </select>
+          <div class="help" id="treCargaAjuda">Os valores abaixo são por metro de treliça.</div>
+        </div>
+
+        <div id="trePontos"></div>
+
+        <div class="field">
           <label for="treG">Carga permanente</label>
           <div class="row">
             <input type="number" id="treG" min="0" step="0.1" value="2">
-            <span class="unit">kN/m</span>
+            <span class="unit" data-uni>kN/m</span>
           </div>
-          <div class="help">Telhas, terças, forro, por metro de treliça. O peso próprio dela é somado automaticamente.</div>
+          <div class="help">Telhas, terças, forro, equipamentos fixos. O peso próprio da treliça é somado automaticamente.</div>
         </div>
 
         <div class="field">
           <label for="treQ">Sobrecarga (variável)</label>
           <div class="row">
             <input type="number" id="treQ" min="0" step="0.1" value="4">
-            <span class="unit">kN/m</span>
+            <span class="unit" data-uni>kN/m</span>
           </div>
         </div>
 
@@ -283,7 +296,7 @@
           <label for="treV1">Vento de sucção (para cima)</label>
           <div class="row">
             <input type="number" id="treV1" min="0" step="0.1" value="0">
-            <span class="unit">kN/m</span>
+            <span class="unit" data-uni>kN/m</span>
           </div>
         </div>
 
@@ -291,7 +304,7 @@
           <label for="treV2">Vento de pressão (para baixo)</label>
           <div class="row">
             <input type="number" id="treV2" min="0" step="0.1" value="0">
-            <span class="unit">kN/m</span>
+            <span class="unit" data-uni>kN/m</span>
           </div>
           <div class="help">Informe as cargas sem majorar. Os coeficientes ficam na tabela de combinações, abaixo do desenho.</div>
         </div>
@@ -404,9 +417,9 @@
 
 <div id="printReport"></div>
 
-<script src="js/tubos.js?v=20261220"></script>
-<script src="js/trelica.js?v=20261220"></script>
-<script src="js/script.js?v=20261220"></script>
+<script src="js/tubos.js?v=20261220b"></script>
+<script src="js/trelica.js?v=20261220b"></script>
+<script src="js/script.js?v=20261220b"></script>
 
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">
