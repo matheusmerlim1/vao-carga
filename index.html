@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%97%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Vão &amp; Carga</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261219b">
+<link rel="stylesheet" href="css/style.css?v=20261220">
 
 </head>
 <body>
@@ -63,6 +63,13 @@
           <option value="C">A500 Gr. C (345 ou 315 MPa)</option>
         </select>
         <div class="help">O menor valor é o do tubo circular. Medidas nominais de tubos com costura. Confirme bitola, espessura e aço com o fornecedor.</div>
+      </div>
+
+      <div class="field" id="testeField">
+        <label for="perfilTeste">Verificar um perfil</label>
+        <select id="perfilTeste"></select>
+        <div class="help">Escolha qualquer perfil da lista para ver se ele passa nas condições informadas.</div>
+        <div id="testeRes" role="status"></div>
       </div>
 
       <div id="beamFields">
@@ -130,12 +137,12 @@
         <details class="explain">
           <summary>Como o cálculo é feito</summary>
           <div class="body">
-            <p><strong>Momento:</strong> M<sub>sd</sub> = M<sub>peso próprio</sub> + a·P·L, comparado a M<sub>rd</sub> = min(M<sub>pl</sub>, M<sub>FLM</sub>)/1,65, com f<sub>y</sub> = 345 MPa (ASTM A572 Gr.50). O coeficiente <code>a</code> muda por tipo de carga (0,125 para distribuída; 0,25 a 0,50 para cargas concentradas).</p>
+            <p><strong>Momento:</strong> M<sub>sd</sub> = M<sub>peso próprio</sub> + a·P·L, comparado a M<sub>rd</sub> = min(M<sub>pl</sub>, M<sub>FLM</sub>, M<sub>FLT</sub>)/1,65, com f<sub>y</sub> = 345 MPa (ASTM A572 Gr.50). O coeficiente <code>a</code> muda por tipo de carga (0,125 para distribuída; 0,25 a 0,50 para cargas concentradas).</p>
             <p><strong>Sentido das cargas:</strong> cada carga pode agir para baixo ou para cima. Com alguma para cima, o peso próprio (sempre para baixo) e as cargas são somados com sinal, seção a seção, e valem os maiores |M| e |V| encontrados.</p>
             <p><strong>Cortante:</strong> V<sub>sd</sub> comparado a V<sub>rd</sub> = 0,6·A<sub>w</sub>·f<sub>y</sub>/1,65, por apoio.</p>
             <p><strong>Flecha:</strong> calculada apenas com a parcela variável informada, comparada ao limite L/x escolhido.</p>
             <p><strong>Validação:</strong> as fórmulas foram conferidas contra as 108 linhas da tabela impressa no catálogo (erro médio ≈ 0,1% em M<sub>rd</sub> e V<sub>rd</sub>) e reproduzem o exemplo prático do próprio manual (viga V1, item 5.4).</p>
-            <p><strong>Limite herdado do catálogo:</strong> os valores de M<sub>rd</sub> assumem viga travada lateralmente (Lb ≤ Lp — flambagem lateral com torção não governa). Se Lb informado for maior que Lp do perfil, isso é sinalizado: a capacidade real pode ser menor que a calculada.</p>
+            <p><strong>Flambagem lateral com torção (FLT):</strong> se o comprimento destravado Lb for maior que o Lp do perfil, M<sub>rd</sub> é reduzido conforme o Anexo G da NBR 8800:2008, com C<sub>b</sub> = 1. A tabela impressa da Gerdau supõe viga travada e não inclui essa redução.</p>
           </div>
         </details>
 
@@ -157,7 +164,7 @@
             <option value="0.8">0,80 — engastada-rotulada</option>
             <option value="1" selected>1,00 — rotulada-rotulada (padrão de projeto)</option>
             <option value="1.2">1,20 — engastada-livre com translação</option>
-            <option value="2">2,00 — engastada-livre (balanço)</option>
+            <option value="2.1">2,10 — engastada-livre (balanço)</option>
           </select>
         </div>
 
@@ -175,7 +182,7 @@
             <option value="0.8">0,80 — engastada-rotulada</option>
             <option value="1" selected>1,00 — rotulada-rotulada (padrão de projeto)</option>
             <option value="1.2">1,20 — engastada-livre com translação</option>
-            <option value="2">2,00 — engastada-livre (balanço)</option>
+            <option value="2.1">2,10 — engastada-livre (balanço)</option>
           </select>
           <div class="help">Lx/Ly são as distâncias entre pontos que travam a coluna contra flambagem em cada direção (não precisam ser iguais ao comprimento total do pilar). K depende das condições de apoio nas extremidades desse trecho — NBR 8800:2008, Anexo E.</div>
         </div>
@@ -256,21 +263,37 @@
         </div>
 
         <div class="field">
-          <label for="treQ1">Carga para baixo</label>
+          <label for="treG">Carga permanente</label>
           <div class="row">
-            <input type="number" id="treQ1" min="0" step="0.1" value="6">
+            <input type="number" id="treG" min="0" step="0.1" value="2">
             <span class="unit">kN/m</span>
           </div>
-          <div class="help">Permanente + variável, por metro de treliça, <strong>sem</strong> o peso próprio dela, que é somado automaticamente.</div>
+          <div class="help">Telhas, terças, forro, por metro de treliça. O peso próprio dela é somado automaticamente.</div>
         </div>
 
         <div class="field">
-          <label for="treQ2">Carga para cima (vento de sucção)</label>
+          <label for="treQ">Sobrecarga (variável)</label>
           <div class="row">
-            <input type="number" id="treQ2" min="0" step="0.1" value="0">
+            <input type="number" id="treQ" min="0" step="0.1" value="4">
             <span class="unit">kN/m</span>
           </div>
-          <div class="help">Valor líquido, se houver. É verificada como um segundo caso, sem a carga para baixo.</div>
+        </div>
+
+        <div class="field">
+          <label for="treV1">Vento de sucção (para cima)</label>
+          <div class="row">
+            <input type="number" id="treV1" min="0" step="0.1" value="0">
+            <span class="unit">kN/m</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="treV2">Vento de pressão (para baixo)</label>
+          <div class="row">
+            <input type="number" id="treV2" min="0" step="0.1" value="0">
+            <span class="unit">kN/m</span>
+          </div>
+          <div class="help">Informe as cargas sem majorar. Os coeficientes ficam na tabela de combinações, abaixo do desenho.</div>
         </div>
 
         <div class="field">
@@ -313,9 +336,9 @@
           <summary>Como o cálculo é feito</summary>
           <div class="body">
             <p><strong>Esforços:</strong> treliça biapoiada com barras rotuladas e cargas nos nós. O esforço em cada barra sai do equilíbrio dos nós, com o peso próprio incluído.</p>
-            <p><strong>Barras:</strong> tração com A·f<sub>y</sub>/1,65 e compressão com χ·Q·A·f<sub>y</sub>/1,65 (NBR 8800:2008), K = 1. Esbeltez até 200 na compressão e 300 na tração.</p>
+            <p><strong>Barras:</strong> tração com A·f<sub>y</sub>/1,10 e compressão com χ·Q·A·f<sub>y</sub>/1,10 (NBR 8800:2008), K = 1, contra os esforços das combinações já majoradas. Esbeltez até 200 na compressão e 300 na tração.</p>
             <p><strong>Escolha:</strong> cada grupo (banzos, diagonais e montantes) recebe o perfil mais leve que atende em todas as suas barras. Diagonais e montantes não passam da largura dos banzos. Você pode trocar o perfil de cada grupo no cartão dele.</p>
-            <p><strong>Flecha:</strong> trabalhos virtuais, com a carga total. Se passar do limite, os banzos são engrossados.</p>
+            <p><strong>Flecha:</strong> trabalhos virtuais, nas combinações de serviço. Se passar do limite, os banzos são engrossados.</p>
             <p><strong>Não verifica:</strong> ligações entre barras, ruptura na seção líquida, flexão por carga fora dos nós e estabilidade do conjunto.</p>
           </div>
         </details>
@@ -332,6 +355,10 @@
           <h2 id="diagramTitle">Diagrama de carregamento</h2>
           <div class="meta" id="diagramMeta">Reações, força cortante e momento fletor da carga aplicada (sem peso próprio)</div>
         </div>
+        <div class="field" id="treVerField" hidden>
+          <label for="treVer">Combinação mostrada no desenho</label>
+          <select id="treVer"></select>
+        </div>
         <div id="diagramWrap"></div>
         <div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap;">
           <button class="dl-btn" id="dlDiagramBtn" type="button" hidden>⇩ Baixar diagrama (PNG)</button>
@@ -339,6 +366,8 @@
           <span style="font-size:12px;color:var(--muted);">— insira como figura no SMath (Inserir → Figura)</span>
         </div>
       </div>
+
+      <div id="treEditor" hidden></div>
 
       <div class="results-head">
         <h2 id="resTitle">Perfis recomendados</h2>
@@ -368,16 +397,16 @@
   </main>
 
   <footer>
-    Ferramenta de pré-dimensionamento. Não substitui a verificação e a ART de um engenheiro responsável — em especial para flambagem lateral com torção fora do regime Lb ≤ Lp, ligações, estabilidade global e demais estados limites não cobertos aqui.
+    Ferramenta de pré-dimensionamento. Não substitui a verificação e a ART de um engenheiro responsável — em especial para ligações, estabilidade global e demais estados limites não cobertos aqui.
   </footer>
 
 </div>
 
 <div id="printReport"></div>
 
-<script src="js/tubos.js?v=20261219b"></script>
-<script src="js/trelica.js?v=20261219b"></script>
-<script src="js/script.js?v=20261219b"></script>
+<script src="js/tubos.js?v=20261220"></script>
+<script src="js/trelica.js?v=20261220"></script>
+<script src="js/script.js?v=20261220"></script>
 
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">

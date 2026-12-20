@@ -44,9 +44,9 @@ const PERFIS_RAW = [
  ["W 310 x 38,7",38.7,310.0,165.0,9.7,5.8,291.0,49.7,8581.0,553.6,13.14,615.4,727.0,88.1,3.82,134.9,12.87,45.11],
  ["W 310 x 44,5",44.5,313.0,166.0,11.2,6.6,291.0,57.2,9997.0,638.8,13.22,712.8,855.0,103.0,3.87,158.0,14.9,51.83],
  ["W 310 x 52,0",52.0,317.0,167.0,13.2,7.6,291.0,67.0,11909.0,751.4,13.33,842.5,1026.0,122.9,3.91,188.8,17.62,60.45],
- ["W 310 x 60,0",60.0,303.0,203.0,13.1,7.5,277.0,76.1,12908.0,852.0,13.02,944.3,1829.0,226.7,4.9,275.4,19.74,57.02],
+ ["W 310 x 60,0",60.0,303.0,203.0,13.1,7.5,277.0,76.1,12908.0,852.0,13.02,944.3,1829.0,180.2,4.9,275.4,19.74,57.02],
  ["W 310 x 67,0",67.0,306.0,204.0,14.6,8.5,277.0,85.3,14559.0,951.5,13.06,1060.4,2069.0,202.8,4.92,310.5,22.17,65.26],
- ["W 310 x 74,0",74.0,310.0,205.0,16.3,9.4,277.0,95.1,16501.0,1064.6,13.17,1192.0,2344.0,180.2,4.96,350.5,24.92,73.11],
+ ["W 310 x 74,0",74.0,310.0,205.0,16.3,9.4,277.0,95.1,16501.0,1064.6,13.17,1192.0,2344.0,228.7,4.96,350.5,24.92,73.11],
  ["HP 310 x 79,0 (H)",79.0,299.0,306.0,11.0,11.0,277.0,100.0,16316.0,1091.3,12.77,1210.1,5258.0,343.7,7.25,525.4,22.84,82.52],
  ["HP 310 x 93,0 (H)",93.0,303.0,308.0,13.1,13.1,277.0,119.2,19682.0,1299.1,12.85,1450.3,6387.0,414.7,7.32,635.5,28.71,99.59],
  ["W 310 x 97,0 (H)",97.0,308.0,305.0,15.4,9.9,277.0,123.6,22284.0,1447.0,13.43,1594.2,7286.0,477.8,7.68,725.0,32.89,76.51],
@@ -100,7 +100,7 @@ const PERFIS_RAW = [
  ["W 610 x 82,0",82.0,599.0,178.0,12.8,10.0,573.0,105.1,56628.0,1890.8,23.21,2219.9,1210.0,135.9,3.39,219.0,46.42,150.29],
  ["W 610 x 92,0",92.0,603.0,179.0,15.0,10.9,573.0,118.4,65277.0,2165.1,23.48,2535.8,1442.0,161.1,3.49,259.3,53.02,164.92],
  ["W 610 x 101,0",101.0,603.0,228.0,14.9,10.5,573.0,130.3,77003.0,2554.0,24.31,2922.7,2951.0,258.8,4.76,405.0,61.11,158.86],
- ["W 610 x 113,0",113.0,608.0,228.0,17.3,11.2,573.0,145.3,88196.0,2091.2,24.64,3312.9,3426.0,300.5,4.86,469.7,69.27,170.86],
+ ["W 610 x 113,0",113.0,608.0,228.0,17.3,11.2,573.0,145.3,88196.0,2901.2,24.64,3312.9,3426.0,300.5,4.86,469.7,69.27,170.86],
  ["W 610 x 125,0",125.0,612.0,229.0,19.6,11.9,573.0,160.1,99184.0,3241.3,24.89,3697.3,3933.0,343.5,4.96,536.3,77.31,182.73],
  ["W 610 x 140,0",140.0,617.0,230.0,22.2,13.1,573.0,179.3,112619.0,3650.5,25.06,4173.1,4515.0,392.6,5.02,614.0,87.26,202.8],
  ["W 610 x 153,0",153.0,623.0,229.0,24.9,14.0,573.0,196.5,125783.0,4038.0,25.3,4622.7,4999.0,436.6,5.04,683.4,96.66,218.84],
@@ -229,7 +229,24 @@ function lpDetalhado(perfil){
   return {ry:perfil.ry, raizE_fy: Math.sqrt(E/FY), Lp_cm, Lp_m: Lp_cm/100.0};
 }
 
-function mrdDetalhado(perfil){
+// Torção: J pelas chapas (sem os raios de laminação, a favor da segurança) e empenamento C_w
+function torcaoW(p){
+  const tf = p.tf/10, tw = p.tw/10, bf = p.bf/10, ho = p.d/10 - tf;
+  return {J:(2*bf*tf**3 + ho*tw**3)/3, Cw:p.Iy*ho*ho/4};
+}
+// Flambagem lateral com torção (NBR 8800:2008, Tabela G.1), com C_b = 1
+function fltDetalhado(p, LbCm, Mpl, Mr){
+  const {J, Cw} = torcaoW(p);
+  const b1 = (FY-SIGMA_R)*p.Wx/(E*J), lam = LbCm/p.ry, lamP = 1.76*Math.sqrt(E/FY);
+  const lamR = 1.38*Math.sqrt(p.Iy*J)/(p.ry*J*b1)*Math.sqrt(1+Math.sqrt(1+27*Cw*b1*b1/p.Iy));
+  let Mflt, regime;
+  if(lam <= lamP){ Mflt = Mpl; regime = "sem redução"; }
+  else if(lam <= lamR){ Mflt = Mpl-(Mpl-Mr)*(lam-lamP)/(lamR-lamP); regime = "inelástica"; }
+  else { Mflt = Math.PI**2*E*p.Iy/LbCm**2*Math.sqrt(Cw/p.Iy*(1+0.039*J*LbCm**2/Cw))/100; regime = "elástica"; }
+  return {J, Cw, b1, lam, lamP, lamR, Mflt, regime};
+}
+
+function mrdDetalhado(perfil, LbCm=0){
   const {Zx,Wx,bf,tf} = perfil;
   const Mpl = FY*Zx/100.0;
   const lam = (bf/2.0)/tf;
@@ -240,10 +257,11 @@ function mrdDetalhado(perfil){
   if(lam<=lamP){ Mnflm=Mpl; regime="compacta"; }
   else if(lam<=lamR){ Mnflm = Mpl-(Mpl-Mr)*(lam-lamP)/(lamR-lamP); regime="semicompacta"; }
   else { Mnflm=Mr; regime="esbelta"; }
-  const Mn = Math.min(Mpl,Mnflm);
-  const governa = Mpl<=Mnflm ? "FLT (patamar plástico, Lb≤Lp)" : "FLM (flambagem local da mesa)";
+  const flt = fltDetalhado(perfil, LbCm, Mpl, Mr);
+  const MnTrav = Math.min(Mpl,Mnflm), Mn = Math.min(MnTrav, flt.Mflt);
+  const governa = Mn < MnTrav ? "flambagem lateral com torção (FLT)" : Mpl<=Mnflm ? "plastificação da seção" : "FLM (flambagem local da mesa)";
   const Mrd = Mn/CAL;
-  return {Zx,Wx,bf,tf,Mpl,lam,lamP,lamR,Mr,Mnflm,regime,Mn,governa,Mrd};
+  return {flt, MrdTrav:MnTrav/CAL, Zx,Wx,bf,tf,Mpl,lam,lamP,lamR,Mr,Mnflm,regime,Mn,governa,Mrd};
 }
 function vrdDetalhado(perfil){
   const dCm=perfil.d/10.0, twCm=perfil.tw/10.0;
@@ -261,7 +279,7 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
 
   const LbMEff = (LbM==null) ? vaoM : LbM;
   const tubo = !!perfil.tubo;
-  const mrdDet = tubo ? mrdTubo(perfil, LbMEff*100) : mrdDetalhado(perfil);
+  const mrdDet = tubo ? mrdTubo(perfil, LbMEff*100) : mrdDetalhado(perfil, LbMEff*100);
   const vrdDet = tubo ? vrdTubo(perfil) : vrdDetalhado(perfil);
   const Mrd = mrdDet.Mrd, Vrd = vrdDet.Vrd;
   const MrdCat = tubo ? null : perfil.mrdCat;
@@ -290,12 +308,12 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
   }
 
   const lpDet = lpDetalhado(perfil);
-  const avisoFlt = !tubo && LbMEff > lpDet.Lp_m;      // nos tubos a FLT já está dentro de Mrd
+  const reduzFlt = !tubo && mrdDet.Mrd < mrdDet.MrdTrav - 1e-9;
 
   return {perfil, tipo, pat, comb, vaoM, Lcm, ppTfm, cargaUtilTf, cargaVar, limiteFlechaFrac,
     mrdDet, vrdDet, lpDet, Mpp, Mutil, Msd, Vpp, Vutil, Vsd, Mrd, Vrd, MrdCat, VrdCat,
     flechaCm, flechaLimCm, Lp:lpDet.Lp_m, LbM:LbMEff,
-    okMomento, okCortante, okFlecha, avisoFlt, ok: okMomento && okCortante && okFlecha};
+    okMomento, okCortante, okFlecha, reduzFlt, ok: okMomento && okCortante && okFlecha};
 }
 
 // família escolhida em cada modo (ver FAMILIAS em tubos.js)
@@ -345,8 +363,14 @@ function ncRdDetalhado(perfil, KLxCm, KLyCm){
   const Ix_cm4 = perfil.rx*perfil.rx*perfil.A;
   const Nex = Math.PI*Math.PI*E*Ix_cm4/(KLxCm*KLxCm);
   const Ney = Math.PI*Math.PI*E*Iy_cm4/(KLyCm*KLyCm);
-  const Ne = Math.min(Nex, Ney);
-  const eixoGovernante = Ney <= Nex ? "y-y" : "x-x";
+  // torção: só importa na seção aberta; comprimento sem travar a rotação = o maior dos dois
+  let Nez = Infinity;
+  if(!perfil.tubo){
+    const {J, Cw} = torcaoW(perfil), KLz = Math.max(KLxCm, KLyCm);
+    Nez = (Math.PI*Math.PI*E*Cw/(KLz*KLz) + 770*J)/(perfil.rx**2 + perfil.ry**2);
+  }
+  const Ne = Math.min(Nex, Ney, Nez);
+  const eixoGovernante = Nez < Math.min(Nex, Ney) ? "z-z, torção" : Ney <= Nex ? "y-y" : "x-x";
 
   const lambdaKLx = KLxCm/perfil.rx;
   const lambdaKLy = KLyCm/perfil.ry;
@@ -360,7 +384,7 @@ function ncRdDetalhado(perfil, KLxCm, KLyCm){
   const Nn = chi*Q*perfil.A*fy;
   const NcRd = Nn/CAL;
 
-  return {qs, qa, Q, Ix_cm4, Iy_cm4, Nex, Ney, Ne, eixoGovernante,
+  return {qs, qa, Q, Ix_cm4, Iy_cm4, Nex, Ney, Nez, Ne, eixoGovernante,
     lambdaKLx, lambdaKLy, esbeltezMax, lambda0, chi, Nn, NcRd};
 }
 
@@ -447,9 +471,10 @@ const els = {
   colLy: document.getElementById("colLy"), colKy: document.getElementById("colKy"),
   colCarga: document.getElementById("colCarga"),
   compactToggle: document.getElementById("compactToggle"),
-  trussFields: document.getElementById("trussFields"),
-  familia: document.getElementById("familia"), aco: document.getElementById("aco"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treTipo","treL","treH","treH0","treN","treBanzo","treQ1","treQ2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
+  treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
+  familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
+  ...Object.fromEntries(["treTipo","treL","treH","treH0","treN","treBanzo","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -464,14 +489,16 @@ document.getElementById("modeGrid").addEventListener("change", ()=>{
   els.beamFields.hidden = modo !== "viga";
   els.columnFields.hidden = modo !== "coluna";
   els.trussFields.hidden = modo !== "trelica";
+  els.treEditor.hidden = els.treVerField.hidden = modo !== "trelica";
   document.getElementById("reportHint").innerHTML = modo === "trelica"
     ? "O relatório (PDF ou Word) traz a treliça inteira, com o perfil que estiver em cada grupo de barras."
     : "O relatório (PDF ou Word) é gerado para este perfil. Você também pode clicar em <strong>Selecionar</strong> no cartão de qualquer perfil da lista.";
   els.familia.value = familiaPorModo[modo];
   aplicarFamilia();
   if(modo === "trelica"){
+    montarEditorTrelica();
     els.diagramTitle.textContent = "Esforços na treliça";
-    els.diagramMeta.textContent = "Esforço normal em cada barra, com o peso próprio";
+    els.diagramMeta.textContent = "Esforço normal em cada barra na combinação escolhida";
   } else if(modo === "viga"){
     els.diagramTitle.textContent = "Diagrama de carregamento";
     els.diagramMeta.textContent = "Reações, força cortante e momento fletor da carga aplicada (sem peso próprio)";
@@ -607,7 +634,7 @@ const K_CONDITIONS = {
   "0.8":  {bottom:"fixed",  top:"pinned", label:"engastada-rotulada",  shape:t=>Math.sin(Math.PI*t)*(0.7+0.6*t)},
   "1":    {bottom:"pinned", top:"pinned", label:"rotulada-rotulada",   shape:t=>Math.sin(Math.PI*t)},
   "1.2":  {bottom:"fixed",  top:"guided", label:"engastada-livre c/ translação", shape:t=>(1-Math.cos(Math.PI*t))/2},
-  "2":    {bottom:"fixed",  top:"free",   label:"engastada-livre (balanço)",     shape:t=>1-Math.cos(Math.PI*t/2)},
+  "2.1":  {bottom:"fixed",  top:"free",   label:"engastada-livre (balanço)",     shape:t=>1-Math.cos(Math.PI*t/2)},
 };
 
 function supportSymbol(x, y, type, dir){
@@ -1010,10 +1037,7 @@ function modeloViga(r){
      f:"L_p = 1,76 · r_y · √(E / f_y)",
      s:`L_p = 1,76 × ${fmt(p.ry,2)} × √(${fmt(E,0)} / ${fmt(FY,2)})`,
      r:`L_p = ${fmt(r.lpDet.Lp_cm,1)} cm = ${fmt(r.Lp,2)} m   ·   L_b informado = ${fmt(r.LbM,2)} m`,
-     ok: !r.avisoFlt,
-     n: r.avisoFlt
-        ? `Como L_b (${fmt(r.LbM,2)} m) é maior que L_p (${fmt(r.Lp,2)} m), a flambagem lateral com torção (FLT) pode reduzir M_rd abaixo do valor calculado adiante. Reduza o espaçamento entre travamentos ou peça verificação detalhada da FLT.`
-        : `Com L_b ≤ L_p a seção atinge o momento de plastificação sem flambar lateralmente: a FLT não governa e M_n pode ser tomado como M_pl (limitado pela FLM).`},
+     n:"Até L_p a seção plastifica sem flambar de lado. Acima disso, a flambagem lateral com torção (FLT) pode reduzir o momento resistente."},
     {id:"Mpl", t:"Momento de plastificação total da seção",
      f:"M_pl = f_y · Z_x",
      s:`M_pl = ${fmt(FY,2)} tf/cm² × ${fmt(p.Zx,1)} cm³ = ${fmt(md.Mpl*100,1)} tf·cm`,
@@ -1049,9 +1073,20 @@ function modeloViga(r){
     );
   }
   if(!p.tubo) passosFlexao.push(
+    {id:"tor", t:"Constantes de torção e empenamento",
+     f:"J = Σ b·t³/3      C_w = I_y·(d − t_f)²/4      β₁ = (f_y − σ_r)·W_x/(E·J)",
+     s:`I_y = ${fmt(p.Iy,0)} cm⁴     d − t_f = ${fmt((p.d-p.tf)/10,2)} cm`,
+     r:`J = ${fmt(md.flt.J,2)} cm⁴     C_w = ${fmt(md.flt.Cw,0)} cm⁶     β₁ = ${fmt(md.flt.b1,4)} cm⁻¹`,
+     n:"J calculado só com as chapas, sem os raios de laminação: fica a favor da segurança."},
+    {id:"Mflt", t:"Momento resistente nominal limitado pela FLT",
+     f: md.flt.regime === "elástica" ? "λ > λ_r  →  M_n,FLT = (π²·E·I_y/L_b²)·√((C_w/I_y)·(1 + 0,039·J·L_b²/C_w))"
+      : md.flt.regime === "inelástica" ? "λ_p < λ ≤ λ_r  →  M_n,FLT = M_pl − (M_pl − M_r)·(λ − λ_p)/(λ_r − λ_p)" : "λ ≤ λ_p  →  M_n,FLT = M_pl",
+     s:`λ = L_b/r_y = ${fmt(md.flt.lam,1)}     λ_p = ${fmt(md.flt.lamP,1)}     λ_r = ${fmt(md.flt.lamR,1)}`,
+     r:`M_n,FLT = ${fmt(md.flt.Mflt,3)} tf·m (${md.flt.regime === "sem redução" ? "sem redução" : "flambagem " + md.flt.regime})`,
+     n:"M_r = (f_y − σ_r)·W_x = " + fmt(md.Mr,3) + " tf·m. Calculado com C_b = 1, a favor da segurança. O L_b é o da mesa comprimida: com carga para cima, é a inferior."},
     {id:"Mn", t:"Momento resistente nominal (estado-limite que governa)",
-     f:"M_n = mín(M_pl, M_n,FLM)",
-     s:`M_n = mín(${fmt(md.Mpl,3)} ; ${fmt(md.Mnflm,3)})`,
+     f:"M_n = mín(M_pl, M_n,FLM, M_n,FLT)",
+     s:`M_n = mín(${fmt(md.Mpl,3)} ; ${fmt(md.Mnflm,3)} ; ${fmt(md.flt.Mflt,3)})`,
      r:`M_n = ${fmt(md.Mn,3)} tf·m   →  governa: ${md.governa}`},
     {id:"Mrd", t:"Momento fletor resistente de cálculo",
      f:"M_rd = M_n / CAL = M_n / 1,65",
@@ -1111,15 +1146,15 @@ function modeloViga(r){
     ]});
   }
 
-  const errM = (r.Mrd - r.MrdCat) / r.MrdCat * 100;
+  const errM = (md.MrdTrav - r.MrdCat) / r.MrdCat * 100;
   const errV = (r.Vrd - r.VrdCat) / r.VrdCat * 100;
   if(!p.tubo) secoes.push({titulo:"Conferência com a tabela impressa GERDAU (TVPA1)", passos:[
     {id:"conf", t:"Comparação com os valores publicados para este perfil",
      f:"M_rd,tabela — coluna \"M RD ASD\"      V_rd,tabela = Q_VRD ASD / 2",
-     s:`M_rd: ${fmt(r.Mrd,3)} calculado vs. ${fmt(r.MrdCat,2)} da tabela   ·   V_rd: ${fmt(r.Vrd,3)} calculado vs. ${fmt(r.VrdCat,2)} da tabela (tf)`,
+     s:`M_rd travado: ${fmt(md.MrdTrav || r.Mrd,3)} calculado vs. ${fmt(r.MrdCat,2)} da tabela   ·   V_rd: ${fmt(r.Vrd,3)} calculado vs. ${fmt(r.VrdCat,2)} da tabela (tf)`,
      r:`Δ M_rd = ${errM>=0?"+":""}${fmt(errM,1)} %     Δ V_rd = ${errV>=0?"+":""}${fmt(errV,1)} %`,
      ok: Math.abs(errM) < 2 && Math.abs(errV) < 2,
-     n:"Q_VRD ASD da tabela é o cortante somado dos dois apoios; por isso é dividido por 2 para comparar com o V_rd por apoio calculado aqui. Diferenças de até ~2 % vêm de arredondamentos das propriedades geométricas publicadas."},
+     n:"A tabela GERDAU supõe a viga travada (L_b ≤ L_p), por isso a comparação usa o M_rd sem a FLT. Q_VRD ASD da tabela é o cortante somado dos dois apoios; por isso é dividido por 2 para comparar com o V_rd por apoio calculado aqui. Diferenças de até ~2 % vêm de arredondamentos das propriedades geométricas publicadas."},
   ]});
 
   const numeros = numerarPassos(secoes);
@@ -1151,11 +1186,11 @@ function modeloViga(r){
   }
   // aqui não cabe "aproveitamento": Lb/Lp não é uma razão de esforço, é uma condição de contorno
   if(!p.tubo) resumo.push(["Travamento lateral (FLT)", `L_b = ${fmt(r.LbM,2)} m`, `L_p = ${fmt(r.Lp,2)} m`,
-    "—", r.avisoFlt ? "VERIFICAR FLT" : "ATENDE"]);
+    "—", r.reduzFlt ? "REDUZ M_RD" : "SEM REDUÇÃO"]);
 
   const conclusao = r.ok
     ? `O perfil ${p.bitola} (${fmt(p.massa,1)} kg/m) atende a todas as verificações para os dados de entrada informados` +
-      (r.avisoFlt ? ", ressalvada a flambagem lateral com torção (L_b > L_p), que deve ser verificada em detalhe." : ".")
+      (r.reduzFlt ? ", já com a redução por flambagem lateral com torção." : ".")
     : `O perfil ${p.bitola} NÃO atende a todas as verificações para os dados de entrada informados.`;
 
   return {
@@ -1174,7 +1209,7 @@ function modeloViga(r){
 function modeloColuna(r){
   const p = r.perfil, nc = r.nc;
   const cargaKN = r.cargaAxialTf*KN_PER_TF;
-  const rotulo = {"0.65":"engastada-engastada","0.8":"engastada-rotulada","1":"rotulada-rotulada","1.2":"engastada-livre com translação","2":"engastada-livre (balanço)"};
+  const rotulo = {"0.65":"engastada-engastada","0.8":"engastada-rotulada","1":"rotulada-rotulada","1.2":"engastada-livre com translação","2.1":"engastada-livre (balanço)"};
   const rotK = k => rotulo[String(k)] || "condição informada";
 
   const entradas = [
@@ -1258,10 +1293,10 @@ function modeloColuna(r){
 
   secoes.push({titulo:"Flambagem global e esbeltez", passos:[
     {id:"Ne", t:"Cargas críticas de flambagem elástica (Euler)",
-     f:"N_ex = π²·E·I_x/(K_x L_x)²      N_ey = π²·E·I_y/(K_y L_y)²",
+     f:"N_ex = π²·E·I_x/(K_x L_x)²      N_ey = π²·E·I_y/(K_y L_y)²" + (p.tubo ? "" : "      N_ez = (π²·E·C_w/(K_z L_z)² + G·J)/(r_x² + r_y²)"),
      s:`N_ex = π²×${fmt(E,0)}×${fmt(nc.Ix_cm4,0)}/${fmt(r.KLxCm,1)}²   ·   N_ey = π²×${fmt(E,0)}×${fmt(nc.Iy_cm4,0)}/${fmt(r.KLyCm,1)}²`,
-     r:`N_ex = ${fmt(nc.Nex,2)} tf     N_ey = ${fmt(nc.Ney,2)} tf     N_e = mín = ${fmt(nc.Ne,2)} tf  (governa o eixo ${nc.eixoGovernante})`,
-     n:"Vale o menor dos dois: a coluna flamba no eixo mais fraco disponível, considerando também os travamentos de cada direção."},
+     r:`N_ex = ${fmt(nc.Nex,2)} tf     N_ey = ${fmt(nc.Ney,2)} tf${p.tubo ? "" : `     N_ez = ${fmt(nc.Nez,2)} tf`}     N_e = mín = ${fmt(nc.Ne,2)} tf  (governa o eixo ${nc.eixoGovernante})`,
+     n:"Vale o menor: a coluna flamba no eixo mais fraco, considerando os travamentos de cada direção." + (p.tubo ? " Seção fechada não flamba por torção." : " Na torção, G = 770 tf/cm² e K_z L_z = maior entre K_x L_x e K_y L_y.")},
     {id:"esb", t:"Índices de esbeltez geométricos",
      f:"λ_x = KL_x/r_x      λ_y = KL_y/r_y      limite 200",
      s:`λ_x = ${fmt(r.KLxCm,1)}/${fmt(p.rx,2)} = ${fmt(nc.lambdaKLx,1)}     λ_y = ${fmt(r.KLyCm,1)}/${fmt(p.ry,2)} = ${fmt(nc.lambdaKLy,1)}`,
@@ -1313,7 +1348,7 @@ function modeloColuna(r){
   const resumo = [
     ["Compressão axial (N)", `N_sd = ${fmt(cargaKN,2)} kN`, `N_c,Rd = ${fmt(nc.NcRd*KN_PER_TF,2)} kN`,
       `${fmt(r.cargaAxialTf/nc.NcRd*100,1)} %`, sitC(r.okAxial)],
-    ["Esbeltez (KL/r)", `${fmt(nc.esbeltezMax,1)} (eixo ${nc.eixoGovernante})`, "limite 200",
+    ["Esbeltez (KL/r)", `${fmt(nc.esbeltezMax,1)} (eixo ${nc.lambdaKLy >= nc.lambdaKLx ? "y-y" : "x-x"})`, "limite 200",
       `${fmt(nc.esbeltezMax/200*100,1)} %`, sitC(r.esbeltezOk)],
   ];
 
@@ -1406,9 +1441,58 @@ function renderModeloHtml(model, idx, opts){
 
 function renderMemorial(r, idx, opts){ return renderModeloHtml(modeloViga(r), idx, opts); }
 
-function render(resultados){
+/* ---------------- perfil escolhido para verificar ---------------- */
+
+const testePorFamilia = {};                 // "modo|família" -> bitola
+function chaveTeste(){ return document.querySelector('input[name="modo"]:checked').value + "|" + familiaAtual; }
+function montarPerfilTeste(){
+  const atual = testePorFamilia[chaveTeste()] || "";
+  els.perfilTeste.innerHTML = `<option value="">Nenhum: só sugerir o mais leve</option>` +
+    [...perfisAtuais()].sort((a,b)=>a.massa-b.massa).map(p=>`<option value="${p.bitola}"${p.bitola===atual ? " selected" : ""}>${p.bitola} — ${fmt(p.massa,1)} kg/m</option>`).join("");
+}
+// junta o perfil escolhido (passando ou não) aos que atendem
+function montarLista(resultados, verificar){
+  const lista = resultados.slice(0, shown);
+  resultados.forEach((r,i)=>{ r.posicao = i+1; r.maisLeve = i === 0; });
+  const bitola = testePorFamilia[chaveTeste()];
+  const p = bitola && perfisAtuais().find(x=>x.bitola === bitola);
+  if(!p) return lista;
+  const t = resultados.find(r=>r.perfil === p) || verificar(p);
+  t.teste = true;
+  return [t, ...lista.filter(r=>r !== t)];
+}
+// uma linha por verificação: [nome, aproveitamento, passa]
+function usosDe(r){
+  if(r.nc) return [["compressão", r.cargaAxialTf/r.nc.NcRd, r.okAxial], ["esbeltez", r.nc.esbeltezMax/200, r.esbeltezOk]];
+  const u = [["flexão", r.Msd/r.Mrd, r.okMomento], ["cortante", r.Vsd/r.Vrd, r.okCortante]];
+  if(r.flechaCm !== null) u.push(["flecha", r.flechaCm/r.flechaLimCm, r.okFlecha]);
+  return u;
+}
+function etiquetaDe(r){
+  if(r.teste) return `<span class="badge ${r.ok ? "passa" : "nao-passa"}">${r.ok ? "✓ Passa" : "✗ Não passa"}</span>` + (r.maisLeve ? '<span class="badge">Mais leve que atende</span>' : "");
+  return r.maisLeve ? '<span class="badge">Mais leve que atende</span>' : `<span class="rank">#${r.posicao}</span>`;
+}
+function vereditoDe(r, resultados){
+  if(!r.teste) return "";
+  const pct = u => `${u[0]} ${fmt(u[1]*100,0)}%`, usos = usosDe(r), falhas = usos.filter(u=>!u[2]);
+  const pior = usos.reduce((a,b)=> b[1] > a[1] ? b : a);
+  const leve = resultados[0];
+  const texto = r.ok
+    ? `<strong>O perfil escolhido passa em tudo.</strong> Maior aproveitamento: ${pct(pior)}.` + (r.maisLeve ? "" : ` O mais leve que atende é o ${leve.perfil.bitola} (${fmt(leve.perfil.massa,1)} kg/m).`)
+    : `<strong>O perfil escolhido não passa.</strong> Acima de 100%: ${falhas.map(pct).join(", ")}.` + (leve ? ` O mais leve que atende é o ${leve.perfil.bitola} (${fmt(leve.perfil.massa,1)} kg/m).` : "");
+  return `<p class="veredito ${r.ok ? "passa" : "nao-passa"}">${texto}</p>`;
+}
+
+function mostrarVeredito(lista, resultados){
+  const t = lista.find(r=>r.teste);
+  els.testeRes.innerHTML = t ? vereditoDe(t, resultados) : "";
+}
+
+function render(resultados, verificar){
   els.cards.innerHTML = "";
-  if(resultados.length === 0){
+  const toShow = montarLista(resultados, verificar);
+  mostrarVeredito(toShow, resultados);
+  if(toShow.length === 0){
     els.resMeta.textContent = "";
     els.moreBtn.hidden = true;
     currentResults = [];
@@ -1417,7 +1501,7 @@ function render(resultados){
       <h3>Nenhum perfil atende</h3>
       <p>Nenhum dos ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} da base passa em momento, cortante e flecha para os valores informados.</p>
       <ul>
-        <li>Reduza o vão ou a carga, ou</li>
+        <li>Reduza o vão, a carga ou a distância entre travamentos (Lb), ou</li>
         <li>Aumente o limite de flecha (ex.: de L/350 para L/250), ou</li>
         <li>Verifique se a carga em kN está correta.</li>
       </ul>
@@ -1425,13 +1509,12 @@ function render(resultados){
     return;
   }
   els.resMeta.textContent = `${resultados.length} de ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} atendem`;
-  const toShow = resultados.slice(0, shown);
   currentResults = toShow;
   toShow.forEach((r,i)=>{
     const p = r.perfil;
     const card = document.createElement("div");
-    card.className = "card" + (i===0 ? " best" : "");
-    const fltNote = r.avisoFlt ? `<div class="flt-note"><span aria-hidden="true">⚠</span><span>L<sub>b</sub> (${fmt(r.LbM)} m) &gt; L<sub>p</sub> (${fmt(r.Lp)} m) deste perfil: a flambagem lateral com torção pode reduzir M<sub>rd</sub> abaixo do calculado aqui. Reduza o espaçamento de travamento ou peça verificação detalhada.</span></div>` : "";
+    card.className = "card" + (r.maisLeve ? " best" : "") + (r.teste ? " teste" : "");
+    const fltNote = r.reduzFlt ? `<div class="flt-note"><span aria-hidden="true">⚠</span><span>Com L<sub>b</sub> = ${fmt(r.LbM)} m, a flambagem lateral reduz M<sub>rd</sub> de ${fmt(r.mrdDet.MrdTrav*KN_PER_TF)} para ${fmt(r.Mrd*KN_PER_TF)} kN·m. Travando a cada ${fmt(Math.floor(r.Lp*100)/100)} m não há redução.</span></div>` : "";
     const flechaCheck = r.flechaCm!==null ? `
       <div class="check">
         <div class="label">Flecha</div>
@@ -1444,10 +1527,11 @@ function render(resultados){
           <h3 class="bitola">${p.bitola}</h3>
           <span class="massa">${fmt(p.massa,1)} kg/m</span>
         </div>
-        ${i===0 ? '<span class="badge">Mais leve que atende</span>' : `<span class="rank">#${i+1}</span>`}
+        ${etiquetaDe(r)}
         <button class="select-btn" type="button" data-selidx="${i}" title="Usar este perfil nos relatórios PDF e Word">Selecionar</button>
         <button class="card-min-btn" type="button" title="Minimizar este perfil" aria-label="Minimizar este perfil" aria-expanded="true">⌄</button>
       </div>
+      ${vereditoDe(r, resultados)}
       <div class="profile-fig">${buildProfileSvg(p)}</div>
       <div class="checks">
         <div class="check">
@@ -1736,7 +1820,7 @@ function buildWordParas(model, figuras){
   paras.push(wTabela([["Símbolo","Descrição","Valor obtido","Onde foi obtido"], ...model.saidas], [1150, 3500, 3000, 1988]));
   paras.push(wPara(mathTxt(model.conclusao), {bold:true, size:20, color: model.ok ? "256B4D" : "A1332C", spaceBefore:120, spaceAfter:120}));
 
-  paras.push(wPara("Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Em especial, não são cobertos aqui: flambagem lateral com torção fora do regime Lb ≤ Lp, ligações, estabilidade global, vibrações e demais estados-limites. Fonte dos dados de perfil: " + model.fonte + ".",
+  paras.push(wPara("Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Em especial, não são cobertos aqui: ligações, estabilidade global, vibrações e demais estados-limites. Fonte dos dados de perfil: " + model.fonte + ".",
     {italic:true, size:15, color:"777777", spaceBefore:320}));
   return paras;
 }
@@ -1780,9 +1864,11 @@ async function buildWordBlobFor(r){
 
 function renderColunaMemorial(r, idx, opts){ return renderModeloHtml(modeloColuna(r), idx, opts); }
 
-function renderColuna(resultados){
+function renderColuna(resultados, verificar){
   els.cards.innerHTML = "";
-  if(resultados.length === 0){
+  const toShow = montarLista(resultados, verificar);
+  mostrarVeredito(toShow, resultados);
+  if(toShow.length === 0){
     els.resMeta.textContent = "";
     els.moreBtn.hidden = true;
     currentResults = [];
@@ -1799,12 +1885,11 @@ function renderColuna(resultados){
     return;
   }
   els.resMeta.textContent = `${resultados.length} de ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} atendem`;
-  const toShow = resultados.slice(0, shown);
   currentResults = toShow;
   toShow.forEach((r,i)=>{
     const p = r.perfil, nc = r.nc;
     const card = document.createElement("div");
-    card.className = "card" + (i===0 ? " best" : "");
+    card.className = "card" + (r.maisLeve ? " best" : "") + (r.teste ? " teste" : "");
     const esbNote = !r.esbeltezOk ? `<div class="flt-note"><span aria-hidden="true">⚠</span><span>KL/r = ${fmt(nc.esbeltezMax,1)} ultrapassa o limite de 200 (NBR 8800:2008, 3.3.4) — perfil descartado por esbeltez excessiva, mesmo que a resistência axial isolada pudesse ser suficiente.</span></div>` : "";
     card.innerHTML = `
       <div class="card-top">
@@ -1812,10 +1897,11 @@ function renderColuna(resultados){
           <h3 class="bitola">${p.bitola}</h3>
           <span class="massa">${fmt(p.massa,1)} kg/m</span>
         </div>
-        ${i===0 ? '<span class="badge">Mais leve que atende</span>' : `<span class="rank">#${i+1}</span>`}
+        ${etiquetaDe(r)}
         <button class="select-btn" type="button" data-selidx="${i}" title="Usar este perfil nos relatórios PDF e Word">Selecionar</button>
         <button class="card-min-btn" type="button" title="Minimizar este perfil" aria-label="Minimizar este perfil" aria-expanded="true">⌄</button>
       </div>
+      ${vereditoDe(r, resultados)}
       <div class="profile-fig">${buildProfileSvg(p)}</div>
       <div class="checks">
         <div class="check">
@@ -1827,7 +1913,7 @@ function renderColuna(resultados){
         <div class="check">
           <div class="label">Esbeltez KL/r</div>
           <div class="value">${fmt(nc.esbeltezMax,1)} / 200</div>
-          <div class="sub">eixo governante: ${nc.eixoGovernante}</div>
+          <div class="sub">flambagem governa no eixo ${nc.eixoGovernante}</div>
           <span class="pill ${r.esbeltezOk?'ok':'fail'}">${r.esbeltezOk?'OK':'Falha'}</span>
         </div>
       </div>
@@ -1881,7 +1967,7 @@ function sincronizarSelecao(){
   if(els.perfilSelect){
     els.perfilSelect.innerHTML = currentResults.map((r,i)=>
       r.trelica ? `<option value="${i}" selected>${r.perfil.bitola} — ${fmt(r.massaTotal,0)} kg</option>` :
-      `<option value="${i}"${i===idx ? " selected" : ""}>${i+1}. ${r.perfil.bitola} — ${fmt(r.perfil.massa,1)} kg/m${i===0 ? " (mais leve que atende)" : ""}</option>`
+      `<option value="${i}"${i===idx ? " selected" : ""}>${i+1}. ${r.perfil.bitola} — ${fmt(r.perfil.massa,1)} kg/m${r.teste ? (r.ok ? " (escolhido: passa)" : " (escolhido: NÃO passa)") : r.maisLeve ? " (mais leve que atende)" : ""}</option>`
     ).join("");
     els.perfilSelect.value = String(idx);
   }
@@ -2183,10 +2269,17 @@ if(els.dlDiagramBtn){
 function aplicarFamilia(){
   familiaAtual = els.familia.value;
   els.acoField.hidden = familiaAtual === "w";
+  els.testeField.hidden = document.querySelector('input[name="modo"]:checked').value === "trelica";
+  montarPerfilTeste();
 }
 els.familia.addEventListener("change", ()=>{
   familiaPorModo[document.querySelector('input[name="modo"]:checked').value] = els.familia.value;
   aplicarFamilia();
+  recalc();
+});
+els.perfilTeste.addEventListener("change", ()=>{
+  testePorFamilia[chaveTeste()] = els.perfilTeste.value;
+  selectedBitola = els.perfilTeste.value || null;        // o relatório acompanha o perfil escolhido
   recalc();
 });
 els.aco.addEventListener("change", ()=>{ definirAcoTubo(els.aco.value); recalc(); });
@@ -2195,7 +2288,18 @@ const trelicaFixos = {};            // bitola escolhida à mão para cada grupo 
 let treLbsTocado = false, treLbiTocado = false;
 els.treLbs.addEventListener("input", ()=>{ treLbsTocado = true; });
 els.treLbi.addEventListener("input", ()=>{ treLbiTocado = true; });
-els.trussFields.addEventListener("input", recalc);
+els.trussFields.addEventListener("input", ev=>{
+  // mudar a base refaz só a parte editada que depende dela
+  const id = ev.target.id;
+  if(id === "treN") treEdit = novaEdicao();
+  if(id === "treL") treEdit.x = null;
+  if(id === "treH" || id === "treH0") treEdit.h = null;
+  if(id === "treTipo") treEdit.diag = null;
+  recalc();
+  montarEditorTrelica();
+});
+els.treVer.addEventListener("change", recalc);
+ligarEditorTrelica();
 els.cards.addEventListener("change", ev=>{
   const grupo = ev.target.dataset && ev.target.dataset.grupo;
   if(!grupo) return;
@@ -2205,26 +2309,36 @@ els.cards.addEventListener("change", ev=>{
   if(sel) sel.focus({preventScroll:true});
 });
 
-function recalcTrelica(){
+function lerTrelica(){
   const num = el => parseFloat(el.value) || 0;
-  const L = num(els.treL), H = num(els.treH), hApoio = Math.max(0, num(els.treH0)), N = Number(els.treN.value);
+  const L = num(els.treL), N = Number(els.treN.value);
   if(!treLbsTocado) els.treLbs.value = +(L/N).toFixed(2);
   if(!treLbiTocado) els.treLbi.value = +(L/2).toFixed(2);
+  const base = {tipo:els.treTipo.value, L, H:num(els.treH), hApoio:Math.max(0, num(els.treH0)), N};
+  return {...base, ...formaTrelica(base, treEdit), editada:!!(treEdit.x || treEdit.h || treEdit.diag),
+    cargas:{G:num(els.treG)*TF_PER_KN, Q:num(els.treQ)*TF_PER_KN, V1:-num(els.treV1)*TF_PER_KN, V2:num(els.treV2)*TF_PER_KN},
+    extras:treEdit.extras.map(x=>({G:x.G*TF_PER_KN, Q:x.Q*TF_PER_KN})), combos:treCombos,
+    banzoCarga:els.treBanzo.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
+    familia:familiaAtual, fixos:trelicaFixos};
+}
+
+function recalcTrelica(){
   currentMode = "trelica";
-  if(L <= 0 || H <= 0 || num(els.treLbs) <= 0 || num(els.treLbi) <= 0 || (hApoio > 0 && hApoio < 0.1)){
+  const ent = lerTrelica(), erro = validarTrelica(ent);
+  if(erro){
     currentResults = []; sincronizarSelecao();
     els.moreBtn.hidden = true; els.resMeta.textContent = ""; els.diagramWrap.innerHTML = "";
-    els.cards.innerHTML = `<div class="empty"><h3>Revise as medidas</h3><p>Vão, altura no meio e travamentos precisam ser maiores que zero. A altura no apoio pode ser 0 (treliça triangular) ou a partir de 0,10 m.</p></div>`;
+    els.cards.innerHTML = `<div class="empty"><h3>Revise a treliça</h3><p>${erro}</p></div>`;
     return;
   }
-  const r = calcularTrelica({tipo:els.treTipo.value, L, H, hApoio, N,
-    qBaixo:Math.max(0, num(els.treQ1))*TF_PER_KN, qCima:Math.max(0, num(els.treQ2))*TF_PER_KN, banzoCarga:els.treBanzo.value,
-    lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null, familia:familiaAtual, fixos:trelicaFixos});
-  els.diagramWrap.innerHTML = buildTrelicaSvg(r);
+  const r = calcularTrelica(ent);
+  montarVerCombos(r);
+  els.diagramWrap.innerHTML = buildTrelicaSvg(r, Number(els.treVer.value) || 0);
   renderTrelica(r);
 }
 
 function recalc(){
+  els.testeRes.innerHTML = "";
   const modo = document.querySelector('input[name="modo"]:checked').value;
   if(modo === "trelica"){ recalcTrelica(); return; }
   if(modo === "coluna"){
@@ -2245,7 +2359,7 @@ function recalc(){
 
   const resultados = recomendar(vaoM, tipo, cargaTf, lbM, flechaVal, cargaVarTf, sentidosPorTipo[tipo]);
   currentMode = "viga";
-  render(resultados);
+  render(resultados, p=> verificarPerfil(p, vaoM, tipo, cargaTf, lbM, flechaVal, cargaVarTf, sentidosPorTipo[tipo]));
 }
 
 function recalcColuna(){
@@ -2260,7 +2374,7 @@ function recalcColuna(){
 
   const resultados = recomendarColuna(LxM, LyM, Kx, Ky, cargaTf);
   currentMode = "coluna";
-  renderColuna(resultados);
+  renderColuna(resultados, p=> verificarPerfilColuna(p, LxM, LyM, Kx, Ky, cargaTf));
 }
 
 // tema claro/escuro (padrão: claro, com alternância manual e memória por navegador)
@@ -2311,9 +2425,9 @@ function buildPrintReportFor(r, idx, isRecommended){
   } else if(r.trelica){
     inputsHtml = `<div class="pr-inputs">
       <div><b>Verificação:</b> ${p.bitola}</div>
-      <div><b>Altura no meio / no apoio:</b> ${fmt(r.ent.H,2)} m / ${fmt(r.ent.hApoio,2)} m</div>
-      <div><b>Painéis:</b> ${r.ent.N} de ${fmt(r.g.a,2)} m</div>
-      <div><b>Carga para baixo / para cima:</b> ${fmt(r.ent.qBaixo*KN_PER_TF,2)} / ${fmt(r.ent.qCima*KN_PER_TF,2)} kN/m</div>
+      <div><b>Altura no meio / no apoio:</b> ${r.ent.editada ? "editadas, ver memorial" : `${fmt(r.ent.H,2)} m / ${fmt(r.ent.hApoio,2)} m`}</div>
+      <div><b>Permanente / sobrecarga:</b> ${fmt(r.ent.cargas.G*KN_PER_TF,2)} / ${fmt(r.ent.cargas.Q*KN_PER_TF,2)} kN/m</div>
+      <div><b>Vento sucção / pressão:</b> ${fmt(-r.ent.cargas.V1*KN_PER_TF,2)} / ${fmt(r.ent.cargas.V2*KN_PER_TF,2)} kN/m</div>
     </div>`;
     memorialHtml = renderModeloHtml(modeloTrelica(r), idx, {exportar:false});
   } else {
@@ -2333,7 +2447,7 @@ function buildPrintReportFor(r, idx, isRecommended){
       <div class="pr-meta">Relatório de pré-dimensionamento — NBR 8800:2008 · gerado em ${dataStr}</div>
     </div>
     ${inputsHtml}
-    <h2 class="pr-h2">${r.trelica ? `${p.bitola} — ${fmt(r.massaTotal,0)} kg` : `Perfil ${isRecommended ? "recomendado" : "selecionado"}: ${p.bitola} — ${fmt(p.massa,1)} kg/m`}</h2>
+    <h2 class="pr-h2">${r.trelica ? `${p.bitola} — ${fmt(r.massaTotal,0)} kg` : `Perfil ${isRecommended ? "recomendado" : r.teste && !r.ok ? "verificado (NÃO atende)" : "selecionado"}: ${p.bitola} — ${fmt(p.massa,1)} kg/m`}</h2>
     <div class="pr-diagram${r.trelica ? " pr-trelica" : ""}">${els.diagramWrap.innerHTML}</div>
     ${r.trelica ? `<div class="pr-secoes">${r.grupos.map(k=>`<figure>${buildProfileSvg(r.sec[k])}<figcaption>${GRUPOS_TRELICA[k]}<br>${r.sec[k].bitola}</figcaption></figure>`).join("")}</div>` : `<div class="profile-fig">${buildProfileSvg(p)}</div>`}
     <div class="memorial-body">${memorialHtml}</div>
@@ -2349,7 +2463,7 @@ function printReportFor(idx){
     window.print();
     return;
   }
-  target.innerHTML = buildPrintReportFor(r, idx, idx===0);
+  target.innerHTML = buildPrintReportFor(r, idx, !!r.maisLeve);
   window.print();
 }
 
@@ -2400,4 +2514,5 @@ ajustarPainel();
 els.cargaLabel.textContent = LOAD_PATTERNS.uniforme.cargaLabel + " (kN)";
 els.loadHelp.textContent = LOAD_PATTERNS.uniforme.short;
 montarSentidos("uniforme");
+aplicarFamilia();
 onCoreChange();

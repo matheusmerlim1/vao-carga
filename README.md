@@ -7,8 +7,9 @@ Seleciona o perfil W/HP Gerdau mais leve para um vão e um carregamento informad
 Inclui:
 
 - Diagrama de carregamento (reações, força cortante e momento fletor), atualizado ao vivo.
+- **Verificar um perfil**: escolha qualquer perfil e veja se passa, com o aproveitamento em cada verificação. A flambagem lateral com torção (viga) e a flambagem por torção (coluna) entram na resistência.
 - **Tubos**: quadrados, retangulares e circulares (ASTM A500 Gr. B ou C) na viga, na coluna e na treliça, com flambagem local e lateral com torção conforme a NBR 8800:2008. Propriedades calculadas das dimensões nominais, com espessura de cálculo 0,93·t (`js/tubos.js`).
-- **Treliça** biapoiada Pratt, Howe ou Warren, de banzos paralelos, duas águas ou triangular: esforço em cada barra, carga para baixo e sucção, escolha do perfil mais leve por grupo de barras, flecha e memorial (`js/trelica.js`). Não verifica ligações nem carga fora dos nós.
+- **Treliça** biapoiada Pratt, Howe ou Warren, de banzos paralelos, duas águas ou triangular: esforço em cada barra, cargas permanente, sobrecarga e vento, combinações de ações editáveis, nós, alturas, diagonais e cargas nos nós editáveis, escolha do perfil por grupo de barras, flecha e memorial (`js/trelica.js`). Não verifica ligações nem carga fora dos nós.
 - **Sentido das cargas**: cada carga (a distribuída ou cada uma das 1, 2 ou 3 concentradas) pode agir para baixo ou para cima. O diagrama, as verificações, a flecha e o memorial seguem o sentido; a ferramenta avisa quando há momento negativo ou arrancamento no apoio.
 - **Escolha do perfil**: botão `Selecionar` em cada cartão e uma lista suspensa na barra de relatórios. A escolha sobrevive a um recálculo (mudar vão, carga ou mostrar mais alternativas) e é ela que alimenta os dois relatórios.
 - **Relatório PDF** do perfil escolhido (impressão do navegador → *Salvar como PDF*).
@@ -44,6 +45,6 @@ Basta abrir `index.html` no navegador — não precisa de servidor.
 
 ## Limitações
 
-Ferramenta de pré-dimensionamento. Assume viga travada lateralmente (Lb ≤ Lp — a ferramenta avisa quando isso não é atendido) e não substitui a verificação e a ART de um engenheiro responsável.
+Ferramenta de pré-dimensionamento. Não verifica ligações, efeitos locais na alma nem estabilidade global, e não substitui a verificação e a ART de um engenheiro responsável.
 
 Os relatórios em PDF e em Word funcionam em qualquer navegador. Já os botões de exportar `.txt` (SMath) e de baixar o diagrama em `.png` usam um recurso disponível apenas dentro do visualizador de artefatos do Claude; fora dele (como aqui, no GitHub Pages), o download do diagrama fica oculto automaticamente e a exportação para o SMath cai para "copiar para a área de transferência".
