@@ -319,7 +319,7 @@ function buildTrelicaSvg(r, iCaso){
     s += `<text class="dg-label dg-halo ${kn > 0.05 ? "accent" : kn < -0.05 ? "oxide" : "muted"}" x="${x}" y="${y}" text-anchor="middle" font-size="11.5">${txt}</text>`;
   });
   // número do nó, o mesmo da tabela de edição
-  g.inf.forEach((no,i)=>{ s += `<circle class="dg-support" cx="${px(no)}" cy="${base}" r="9" stroke-width="1.2"/><text class="dg-label" x="${px(no)}" y="${base+4}" text-anchor="middle" font-size="11.5">${i}</text>`; });
+  g.inf.forEach((no,i)=>{ s += `<circle class="dg-support" cx="${px(no)}" cy="${base}" r="9" stroke-width="1.2"/><text class="dg-label ink" x="${px(no)}" y="${base+4}" text-anchor="middle" font-size="11.5">${i}</text>`; });
   const yr = base + (porBaixo ? 64 : 42);
   [[0, caso.RA], [g.N, caso.RB]].forEach(([i, R])=>{
     const x = px(g.inf[i]);
@@ -329,8 +329,20 @@ function buildTrelicaSvg(r, iCaso){
   const yl = yr+32;
   s += `<text class="dg-label accent" x="${X0-30}" y="${yl}" font-size="12">+ tração</text><text class="dg-label oxide" x="${X0+60}" y="${yl}" font-size="12">− compressão</text>`;
   s += `<text class="dg-label muted" x="${X0+larg+30}" y="${yl}" text-anchor="end" font-size="12">valores em kN${foraEscala ? " · altura fora de escala" : ""}</text>`;
-  const desc = `Treliça de ${fmt(g.L,2)} m com ${g.N} painéis na combinação ${xmlEscape(caso.c.nome)}, com o esforço em cada barra. Os valores estão na tabela de esforços do memorial.`;
-  return `<svg viewBox="0 0 640 ${yl+12}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
+  // de onde sai a carga desenhada: coeficiente da combinação × valor digitado
+  const [rot, soma] = contaDaCarga(ent, caso.c);
+  s += `<text class="dg-label muted" x="${X0-30}" y="${yl+26}" font-size="12">${rot}</text><text class="dg-label accent" x="${X0-30}" y="${yl+44}" font-size="12">${soma}</text>`;
+  const desc = `Treliça de ${fmt(g.L,2)} m com ${g.N} painéis na combinação ${xmlEscape(caso.c.nome)}, com o esforço em cada barra. ${rot} ${soma}. Os valores estão na tabela de esforços do memorial.`;
+  return `<svg viewBox="0 0 640 ${yl+56}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
+}
+
+function contaDaCarga(ent, c){
+  const nomes = {G:"permanente", Q:"variável", V1:"sucção", V2:"pressão"}, n = v=> v < 0 ? `(${fmtNeg(v,2)})` : fmt(v,2);
+  const termos = Object.keys(nomes).filter(a=> c[a] && ent.cargas[a]);
+  const total = termos.reduce((s,a)=> s + c[a]*ent.cargas[a]*KN_PER_TF, 0), uni = ent.pontos ? "kN" : "kN/m";
+  const extra = ent.extras.some(x=> x && (x.G || x.Q)) ? " + cargas extras" : "";
+  return [`${!ent.pontos ? "Carga distribuída" : ent.pontos.length > 1 ? "Cada carga pontual" : "Carga pontual"} nesta combinação (coeficiente × valor digitado)${extra}:`,
+    (termos.map(a=>`${fmt(c[a],2)}×${n(ent.cargas[a]*KN_PER_TF)} ${nomes[a]}`).join(" + ") || "sem carga") + ` = ${fmtNeg(total,2)} ${uni}`];
 }
 
 function montarVerCombos(r){
