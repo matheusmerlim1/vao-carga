@@ -187,7 +187,16 @@ function padraoDeCarga(tipo, sentidos){
 
 // Soma, seção a seção, o peso próprio (sempre para baixo) com a carga aplicada e acha onde
 // |M| e |V| são máximos: com carga para cima os dois podem se aliviar.
+// O peso próprio pode aliviar a carga para cima. Nesse caso ele leva fator 1,0 e a carga 1,5,
+// o que no formato de serviço (tudo dividido por 1,5) dá pp/1,5. Vale o pior dos dois casos.
 function combinarEsforcos(pat, P, L, pp){
+  const cheio = combinarComPeso(pat, P, L, pp), alivio = combinarComPeso(pat, P, L, pp/1.5);
+  const pior = (a, b)=> Math.abs(b.total) > Math.abs(a.total) + 1e-9 ? b : a;
+  return {m:pior(cheio.m, alivio.m), v:pior(cheio.v, alivio.v), Mmin:Math.min(cheio.Mmin, alivio.Mmin),
+    RA: pat.RA < 0 ? alivio.RA : cheio.RA, RB: pat.RB < 0 ? alivio.RB : cheio.RB,
+    ppA: pat.RA < 0 ? pp/1.5 : pp, ppB: pat.RB < 0 ? pp/1.5 : pp};
+}
+function combinarComPeso(pat, P, L, pp){
   const Mpp = x => pp*x*(L-x)/2, Vpp = x => pp*(L/2 - x);
   let m = null, v = null, Mmin = 0;
   pat.trechos.forEach(t=>{
@@ -199,8 +208,8 @@ function combinarEsforcos(pat, P, L, pp){
     secoes.forEach(x=>{
       const M = Mpp(x) + Mext(x), V = Vpp(x) + Vext(x);
       Mmin = Math.min(Mmin, M);
-      if(!m || Math.abs(M) > Math.abs(m.total) + 1e-9) m = {x, pp:Mpp(x), ext:Mext(x), total:M};
-      if(!v || Math.abs(V) > Math.abs(v.total) + 1e-9) v = {x, pp:Vpp(x), ext:Vext(x), total:V};
+      if(!m || Math.abs(M) > Math.abs(m.total) + 1e-9) m = {x, peso:pp, pp:Mpp(x), ext:Mext(x), total:M};
+      if(!v || Math.abs(V) > Math.abs(v.total) + 1e-9) v = {x, peso:pp, pp:Vpp(x), ext:Vext(x), total:V};
     });
   });
   return {m, v, Mmin, RA: pat.RA*P + pp*L/2, RB: pat.RB*P + pp*L/2};
@@ -250,11 +259,13 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
   const ppTfm = perfil.massa/1000.0;
   const cargaVar = (cargaVariavelTf==null) ? cargaUtilTf : cargaVariavelTf;
 
-  const mrdDet = mrdDetalhado(perfil);
-  const vrdDet = vrdDetalhado(perfil);
+  const LbMEff = (LbM==null) ? vaoM : LbM;
+  const tubo = !!perfil.tubo;
+  const mrdDet = tubo ? mrdTubo(perfil, LbMEff*100) : mrdDetalhado(perfil);
+  const vrdDet = tubo ? vrdTubo(perfil) : vrdDetalhado(perfil);
   const Mrd = mrdDet.Mrd, Vrd = vrdDet.Vrd;
-  const MrdCat = perfil.mrdCat;
-  const VrdCat = perfil.qvrdCat/2.0;
+  const MrdCat = tubo ? null : perfil.mrdCat;
+  const VrdCat = tubo ? null : perfil.qvrdCat/2.0;
 
   // tudo para baixo: os máximos coincidem (meio do vão e apoio) e basta somar.
   // Com alguma carga para cima, comb guarda a seção que governa e cada parcela com sinal.
@@ -278,9 +289,8 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
     okFlecha = flechaCm <= flechaLimCm;
   }
 
-  const LbMEff = (LbM==null) ? vaoM : LbM;
   const lpDet = lpDetalhado(perfil);
-  const avisoFlt = LbMEff > lpDet.Lp_m;
+  const avisoFlt = !tubo && LbMEff > lpDet.Lp_m;      // nos tubos a FLT já está dentro de Mrd
 
   return {perfil, tipo, pat, comb, vaoM, Lcm, ppTfm, cargaUtilTf, cargaVar, limiteFlechaFrac,
     mrdDet, vrdDet, lpDet, Mpp, Mutil, Msd, Vpp, Vutil, Vsd, Mrd, Vrd, MrdCat, VrdCat,
@@ -288,8 +298,13 @@ function verificarPerfil(perfil, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac,
     okMomento, okCortante, okFlecha, avisoFlt, ok: okMomento && okCortante && okFlecha};
 }
 
+// família escolhida em cada modo (ver FAMILIAS em tubos.js)
+const familiaPorModo = {viga:"w", coluna:"w", trelica:"ret"};
+let familiaAtual = "w";
+function perfisAtuais(){ return FAMILIAS[familiaAtual].lista(); }
+
 function recomendar(vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf, sentidos){
-  const resultados = PERFIS.map(p=>verificarPerfil(p, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf, sentidos));
+  const resultados = perfisAtuais().map(p=>verificarPerfil(p, vaoM, tipo, cargaUtilTf, LbM, limiteFlechaFrac, cargaVariavelTf, sentidos));
   const adequados = resultados.filter(r=>r.ok);
   adequados.sort((a,b)=>a.perfil.massa-b.perfil.massa);
   return adequados;
@@ -321,8 +336,9 @@ function qaDetalhado(perfil){
 }
 
 function ncRdDetalhado(perfil, KLxCm, KLyCm){
-  const qs = qsDetalhado(perfil);
-  const qa = qaDetalhado(perfil);
+  const qs = perfil.tubo ? {Qs:1} : qsDetalhado(perfil);
+  const qa = perfil.tubo ? qTubo(perfil) : qaDetalhado(perfil);
+  const fy = fyDe(perfil);
   const Q = qs.Qs*qa.Qa;
 
   const Iy_cm4 = perfil.ry*perfil.ry*perfil.A;
@@ -336,12 +352,12 @@ function ncRdDetalhado(perfil, KLxCm, KLyCm){
   const lambdaKLy = KLyCm/perfil.ry;
   const esbeltezMax = Math.max(lambdaKLx, lambdaKLy);
 
-  const lambda0 = Math.sqrt(Q*perfil.A*FY/Ne);
+  const lambda0 = Math.sqrt(Q*perfil.A*fy/Ne);
   let chi;
   if(lambda0 <= 1.5) chi = Math.pow(0.658, lambda0*lambda0);
   else chi = 0.877/(lambda0*lambda0);
 
-  const Nn = chi*Q*perfil.A*FY;
+  const Nn = chi*Q*perfil.A*fy;
   const NcRd = Nn/CAL;
 
   return {qs, qa, Q, Ix_cm4, Iy_cm4, Nex, Ney, Ne, eixoGovernante,
@@ -361,7 +377,7 @@ function verificarPerfilColuna(perfil, LxM, LyM, Kx, Ky, cargaAxialTf){
 }
 
 function recomendarColuna(LxM, LyM, Kx, Ky, cargaAxialTf){
-  const resultados = PERFIS.map(p=>verificarPerfilColuna(p, LxM, LyM, Kx, Ky, cargaAxialTf));
+  const resultados = perfisAtuais().map(p=>verificarPerfilColuna(p, LxM, LyM, Kx, Ky, cargaAxialTf));
   const adequados = resultados.filter(r=>r.ok);
   adequados.sort((a,b)=>a.perfil.massa-b.perfil.massa);
   return adequados;
@@ -431,6 +447,9 @@ const els = {
   colLy: document.getElementById("colLy"), colKy: document.getElementById("colKy"),
   colCarga: document.getElementById("colCarga"),
   compactToggle: document.getElementById("compactToggle"),
+  trussFields: document.getElementById("trussFields"),
+  familia: document.getElementById("familia"), aco: document.getElementById("aco"), acoField: document.getElementById("acoField"),
+  ...Object.fromEntries(["treTipo","treL","treH","treH0","treN","treBanzo","treQ1","treQ2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -444,14 +463,23 @@ document.getElementById("modeGrid").addEventListener("change", ()=>{
   const modo = document.querySelector('input[name="modo"]:checked').value;
   els.beamFields.hidden = modo !== "viga";
   els.columnFields.hidden = modo !== "coluna";
-  if(modo === "viga"){
+  els.trussFields.hidden = modo !== "trelica";
+  document.getElementById("reportHint").innerHTML = modo === "trelica"
+    ? "O relatório (PDF ou Word) traz a treliça inteira, com o perfil que estiver em cada grupo de barras."
+    : "O relatório (PDF ou Word) é gerado para este perfil. Você também pode clicar em <strong>Selecionar</strong> no cartão de qualquer perfil da lista.";
+  els.familia.value = familiaPorModo[modo];
+  aplicarFamilia();
+  if(modo === "trelica"){
+    els.diagramTitle.textContent = "Esforços na treliça";
+    els.diagramMeta.textContent = "Esforço normal em cada barra, com o peso próprio";
+  } else if(modo === "viga"){
     els.diagramTitle.textContent = "Diagrama de carregamento";
     els.diagramMeta.textContent = "Reações, força cortante e momento fletor da carga aplicada (sem peso próprio)";
   } else {
     els.diagramTitle.textContent = "Diagrama da coluna";
     els.diagramMeta.textContent = "Carga axial, comprimentos destravados e forma de flambagem em cada eixo";
   }
-  document.getElementById("resTitle").textContent = modo === "viga" ? "Perfis recomendados" : "Perfis recomendados (compressão axial)";
+  document.getElementById("resTitle").textContent = modo === "trelica" ? "Perfis da treliça" : modo === "viga" ? "Perfis recomendados" : "Perfis recomendados (compressão axial)";
   recalc();
 });
 
@@ -536,6 +564,7 @@ function dimH(y, x1, x2, label){
 }
 
 function buildProfileSvg(perfil){
+  if(perfil.tubo) return buildTuboSvg(perfil);
   const d = perfil.d, bf = perfil.bf, tf = perfil.tf, tw = perfil.tw, h = perfil.h;
   const mL = 64, mR = 64, mT = 28, mB = 52;   // folga para as cotas e os rótulos X/Y não serem cortados
   const x0 = mL, y0 = mT;
@@ -804,9 +833,9 @@ function passosEsforcosComSentido(r){
      n:"s = +1 para carga para baixo e −1 para carga para cima. Reação positiva empurra a viga para cima; negativa puxa a viga para baixo."},
     {id:"Mpp", t:"Momento do peso próprio na seção que governa",
      f:"M_pp(x) = p_p · x · (L − x) / 2",
-     s:`M_pp = ${fmt(r.ppTfm,4)} × ${fmt(m.x,3)} × (${fmt(L,2)} − ${fmt(m.x,3)}) / 2`,
+     s:`M_pp = ${fmt(m.peso,4)} × ${fmt(m.x,3)} × (${fmt(L,2)} − ${fmt(m.x,3)}) / 2`,
      r:`M_pp = ${fmt(m.pp,4)} tf·m   em x = ${fmt(m.x,3)} m`,
-     n:"O peso próprio age sempre para baixo. A seção x, medida a partir do apoio esquerdo, é aquela em que o momento total (peso próprio + cargas) tem o maior valor absoluto."},
+     n:(m.peso < r.ppTfm ? "Aqui o peso próprio alivia a carga, por isso entra dividido por 1,5 (fator 1,0 contra 1,5 da carga). " : "O peso próprio age sempre para baixo. ") + "A seção x, medida a partir do apoio esquerdo, é aquela em que o momento total (peso próprio + cargas) tem o maior valor absoluto."},
     {id:"Mext", t:"Momento da carga aplicada na mesma seção",
      f: dist ? "M_ext(x) = s · P · x · (L − x) / (2·L)" : "M_ext(x) = R_A·x − Σ s_i·P·(x − a_i),   só cargas à esquerda de x",
      s: dist ? `M_ext = ${fmtSinal(pat.sentidos[0],0)} × ${fmt(P,4)} × ${fmt(m.x,3)} × (${fmt(L,2)} − ${fmt(m.x,3)}) / (2 × ${fmt(L,2)})`
@@ -820,9 +849,9 @@ function passosEsforcosComSentido(r){
      n:"Valor de serviço, com todas as cargas atuando ao mesmo tempo. Se alguma delas puder faltar, verifique também a viga sem ela: uma carga para cima alivia as que agem para baixo."},
     {id:"Vpp", t:"Cortante do peso próprio na seção que governa",
      f:"V_pp(x) = p_p · (L/2 − x)",
-     s:`V_pp = ${fmt(r.ppTfm,4)} × (${fmt(L,2)}/2 − ${fmt(v.x,3)})`,
+     s:`V_pp = ${fmt(v.peso,4)} × (${fmt(L,2)}/2 − ${fmt(v.x,3)})`,
      r:`V_pp = ${fmtNeg(v.pp,4)} tf   em x = ${fmt(v.x,3)} m`,
-     n:"Seção em que o cortante total tem o maior valor absoluto. Com cargas em sentidos opostos ela pode estar dentro do vão, e não no apoio."},
+     n:(v.peso < r.ppTfm ? "Peso próprio dividido por 1,5, porque alivia a carga. " : "") + "Seção em que o cortante total tem o maior valor absoluto. Com cargas em sentidos opostos ela pode estar dentro do vão, e não no apoio."},
     {id:"Vext", t:"Cortante da carga aplicada na mesma seção",
      f: dist ? "V_ext(x) = R_A − s·P·x/L" : "V_ext(x) = R_A − Σ s_i·P   (cargas já passadas)",
      s:`V_ext = ${num(Ra)} − ${num(-somaV)}`,
@@ -833,11 +862,11 @@ function passosEsforcosComSentido(r){
      r:`V_sd = ${fmt(r.Vsd,3)} tf = ${fmt(r.Vsd*KN_PER_TF,2)} kN`},
     {id:"Rtot", t:"Reações totais, com o peso próprio",
      f:"R_A,tot = R_A + p_p·L/2      R_B,tot = R_B + p_p·L/2",
-     s:`R_A,tot = ${num(Ra)} + ${fmt(r.ppTfm*L/2,4)}     R_B,tot = ${num(pat.RB*P)} + ${fmt(r.ppTfm*L/2,4)}`,
+     s:`R_A,tot = ${num(Ra)} + ${fmt(r.comb.ppA*L/2,4)}     R_B,tot = ${num(pat.RB*P)} + ${fmt(r.comb.ppB*L/2,4)}`,
      r:`R_A,tot = ${fmtNeg(RA*KN_PER_TF,2)} kN     R_B,tot = ${fmtNeg(RB*KN_PER_TF,2)} kN`,
-     n: Math.min(RA, RB) < -1e-9
+     n: (Math.min(pat.RA, pat.RB) < 0 ? "No apoio em que a carga puxa para cima, p_p entra dividido por 1,5. " : "") + (Math.min(RA, RB) < -1e-9
         ? "Há reação negativa: a viga tende a levantar do apoio, e a ligação precisa ser ancorada para esse arrancamento."
-        : "Nenhum apoio é arrancado: as duas reações totais empurram a viga para cima."},
+        : "Nenhum apoio é arrancado: as duas reações totais empurram a viga para cima.")},
   ];
   return passos;
 }
@@ -874,18 +903,18 @@ function modeloViga(r){
     ["δ_lim", "Limite de deslocamento vertical",
        r.limiteFlechaFrac ? `L/${r.limiteFlechaFrac}` : "não verificado",
        "escolhido pelo usuário na Tabela C.1 da NBR 8800:2008"],
-    ["—", "Perfil verificado", p.bitola, "escolhido entre os 108 perfis W/HP da base"],
+    ["—", "Perfil verificado", p.bitola, `escolhido entre os ${familiaDe(p).lista().length} ${familiaDe(p).nome} da base`],
   ];
 
   const constantes = [
-    ["f_y", "Resistência ao escoamento do aço", "3,45 tf/cm² = 34,5 kN/cm² = 345 MPa", "ASTM A572 Gr.50 — aço adotado no catálogo GERDAU"],
+    ...(p.tubo ? constantesTubo(p) : [["f_y", "Resistência ao escoamento do aço", "3,45 tf/cm² = 34,5 kN/cm² = 345 MPa", "ASTM A572 Gr.50 — aço adotado no catálogo GERDAU"]]),
     ["E", "Módulo de elasticidade do aço", "2000 tf/cm² = 20000 kN/cm² ≈ 200 GPa", "NBR 8800:2008, item 4.5.2"],
-    ["σ_r", "Tensão residual de laminação = 0,30·f_y", `${fmt(SIGMA_R,3)} tf/cm²`, "NBR 8800:2008 (perfis laminados)"],
-    ["CAL", "Coeficiente de segurança global (tensões admissíveis)", "1,65", "critério da Tabela de Vãos e Cargas GERDAU, 5ª ed."],
+    ["σ_r", "Tensão residual = 0,30·f_y", `${fmt(0.3*fyDe(p),3)} tf/cm²`, p.tubo ? "NBR 8800:2008" : "NBR 8800:2008 (perfis laminados)"],
+    ["CAL", "Coeficiente de segurança global (tensões admissíveis)", "1,65", p.tubo ? "1,10 × 1,50, o mesmo critério usado nos W/HP" : "critério da Tabela de Vãos e Cargas GERDAU, 5ª ed."],
     ["g", "Aceleração da gravidade — conversão kN ↔ tf", "9,80665 m/s²  →  1 tf = 9,80665 kN", "SI"],
   ];
 
-  const props = [
+  const props = p.tubo ? propsTubo(p) : [
     ["d", "Altura total do perfil", `${fmt(p.d,1)} mm`],
     ["b_f", "Largura da mesa", `${fmt(p.bf,1)} mm`],
     ["t_f", "Espessura da mesa", `${fmt(p.tf,2)} mm`],
@@ -912,7 +941,7 @@ function modeloViga(r){
      f:"P(tf) = P(kN) / 9,80665",
      s:`P = ${fmt(cargaKN,2)} / 9,80665`,
      r:`P = ${fmt(r.cargaUtilTf,4)} tf`,
-     n:"As fórmulas do catálogo GERDAU trabalham em tf e cm. Toda entrada dada em kN é convertida antes de qualquer conta; no fim, os resultados são reapresentados também em kN."},
+     n:"As contas são feitas em tf e cm. Toda entrada dada em kN é convertida antes de qualquer conta; no fim, os resultados são reapresentados também em kN."},
     {id:"Pvar", t:"Parcela variável da carga, de kN para tf",
      f:"P_var(tf) = P_var(kN) / 9,80665",
      s:`P_var = ${fmt(cargaVarKN,2)} / 9,80665`,
@@ -976,7 +1005,7 @@ function modeloViga(r){
      n:"Em viga biapoiada o cortante máximo ocorre junto aos apoios e vale a própria reação."},
   ]});
 
-  const passosFlexao = [
+  const passosFlexao = p.tubo ? passosFlexaoTubo(r) : [
     {id:"Lp", t:"Comprimento destravado limite do patamar plástico",
      f:"L_p = 1,76 · r_y · √(E / f_y)",
      s:`L_p = 1,76 × ${fmt(p.ry,2)} × √(${fmt(E,0)} / ${fmt(FY,2)})`,
@@ -998,7 +1027,8 @@ function modeloViga(r){
         ? "Com λ ≤ λ_p a mesa é compacta: plastifica antes de flambar localmente, e a FLM não reduz o momento resistente."
         : "Com λ entre λ_p e λ_r a mesa é semicompacta: o momento resistente cai linearmente entre M_pl e M_r (interpolação do passo seguinte)."},
   ];
-  if(md.regime !== "compacta"){
+  if(p.tubo){ /* passos completos em passosFlexaoTubo */ }
+  else if(md.regime !== "compacta"){
     passosFlexao.push(
       {id:"Mr", t:"Momento de início do escoamento, já descontada a tensão residual",
        f:"M_r = (f_y − σ_r) · W_x",
@@ -1018,7 +1048,7 @@ function modeloViga(r){
        r:`M_n,FLM = ${fmt(md.Mnflm,3)} tf·m (sem redução)`}
     );
   }
-  passosFlexao.push(
+  if(!p.tubo) passosFlexao.push(
     {id:"Mn", t:"Momento resistente nominal (estado-limite que governa)",
      f:"M_n = mín(M_pl, M_n,FLM)",
      s:`M_n = mín(${fmt(md.Mpl,3)} ; ${fmt(md.Mnflm,3)})`,
@@ -1031,7 +1061,7 @@ function modeloViga(r){
   );
   secoes.push({titulo:"Resistência à flexão (M_rd)", passos:passosFlexao});
 
-  secoes.push({titulo:"Resistência ao esforço cortante (V_rd)", passos:[
+  secoes.push({titulo:"Resistência ao esforço cortante (V_rd)", passos: p.tubo ? passosCortanteTubo(r) : [
     {id:"Aw", t:"Área efetiva de cisalhamento (alma)",
      f:"A_w = d · t_w",
      s:`A_w = ${fmt(vd.dCm,2)} cm × ${fmt(vd.twCm,3)} cm`,
@@ -1083,7 +1113,7 @@ function modeloViga(r){
 
   const errM = (r.Mrd - r.MrdCat) / r.MrdCat * 100;
   const errV = (r.Vrd - r.VrdCat) / r.VrdCat * 100;
-  secoes.push({titulo:"Conferência com a tabela impressa GERDAU (TVPA1)", passos:[
+  if(!p.tubo) secoes.push({titulo:"Conferência com a tabela impressa GERDAU (TVPA1)", passos:[
     {id:"conf", t:"Comparação com os valores publicados para este perfil",
      f:"M_rd,tabela — coluna \"M RD ASD\"      V_rd,tabela = Q_VRD ASD / 2",
      s:`M_rd: ${fmt(r.Mrd,3)} calculado vs. ${fmt(r.MrdCat,2)} da tabela   ·   V_rd: ${fmt(r.Vrd,3)} calculado vs. ${fmt(r.VrdCat,2)} da tabela (tf)`,
@@ -1098,7 +1128,7 @@ function modeloViga(r){
   const saidas = [
     ["M_sd", "Momento fletor solicitante (peso próprio + carga)", `${fmt(r.Msd,3)} tf·m = ${fmt(r.Msd*KN_PER_TF,2)} kN·m`, nd("Msd")],
     ["V_sd", "Força cortante solicitante máxima", `${fmt(r.Vsd,3)} tf = ${fmt(r.Vsd*KN_PER_TF,2)} kN`, nd("Vsd")],
-    ["L_p", "Comprimento destravado limite", `${fmt(r.Lp,2)} m`, nd("Lp")],
+    ...(p.tubo ? [] : [["L_p", "Comprimento destravado limite", `${fmt(r.Lp,2)} m`, nd("Lp")]]),
     ["M_rd", "Momento fletor resistente de cálculo", `${fmt(r.Mrd,3)} tf·m = ${fmt(r.Mrd*KN_PER_TF,2)} kN·m`, nd("Mrd")],
     ["V_rd", "Força cortante resistente de cálculo", `${fmt(r.Vrd,3)} tf = ${fmt(r.Vrd*KN_PER_TF,2)} kN`, nd("Vrd")],
   ];
@@ -1120,7 +1150,7 @@ function modeloViga(r){
       `${fmt(r.flechaCm/r.flechaLimCm*100,1)} %`, sit(r.okFlecha)]);
   }
   // aqui não cabe "aproveitamento": Lb/Lp não é uma razão de esforço, é uma condição de contorno
-  resumo.push(["Travamento lateral (FLT)", `L_b = ${fmt(r.LbM,2)} m`, `L_p = ${fmt(r.Lp,2)} m`,
+  if(!p.tubo) resumo.push(["Travamento lateral (FLT)", `L_b = ${fmt(r.LbM,2)} m`, `L_p = ${fmt(r.Lp,2)} m`,
     "—", r.avisoFlt ? "VERIFICAR FLT" : "ATENDE"]);
 
   const conclusao = r.ok
@@ -1129,7 +1159,7 @@ function modeloViga(r){
     : `O perfil ${p.bitola} NÃO atende a todas as verificações para os dados de entrada informados.`;
 
   return {
-    modo:"viga",
+    modo:"viga", fonte:familiaDe(p).fonte,
     titulo:"Memorial de cálculo — viga sob flexão",
     perfil:p,
     subtitulo:`NBR 8800:2008 · ${pat.label} · L = ${fmt(r.vaoM,2)} m · P = ${fmt(cargaKN,2)} kN · L_b = ${fmt(r.LbM,2)} m` +
@@ -1153,18 +1183,18 @@ function modeloColuna(r){
     ["K_x", "Coeficiente de flambagem — x-x", `${fmt(r.Kx,2)} (${rotK(r.Kx)})`, "NBR 8800:2008, Anexo E"],
     ["L_y", "Comprimento destravado — flambagem em torno de y-y", `${fmt(r.LyM,2)} m`, "informado pelo usuário"],
     ["K_y", "Coeficiente de flambagem — y-y", `${fmt(r.Ky,2)} (${rotK(r.Ky)})`, "NBR 8800:2008, Anexo E"],
-    ["—", "Perfil verificado", p.bitola, "escolhido entre os 108 perfis W/HP da base"],
+    ["—", "Perfil verificado", p.bitola, `escolhido entre os ${familiaDe(p).lista().length} ${familiaDe(p).nome} da base`],
   ];
 
   const constantes = [
-    ["f_y", "Resistência ao escoamento do aço", "3,45 tf/cm² = 34,5 kN/cm² = 345 MPa", "ASTM A572 Gr.50"],
+    ...(p.tubo ? constantesTubo(p) : [["f_y", "Resistência ao escoamento do aço", "3,45 tf/cm² = 34,5 kN/cm² = 345 MPa", "ASTM A572 Gr.50"]]),
     ["E", "Módulo de elasticidade do aço", "2000 tf/cm² ≈ 200 GPa", "NBR 8800:2008, item 4.5.2"],
-    ["CAL", "Coeficiente de segurança global", "1,65", "critério da tabela GERDAU"],
+    ["CAL", "Coeficiente de segurança global", "1,65", p.tubo ? "1,10 × 1,50" : "critério da tabela GERDAU"],
     ["(KL/r)_lim", "Esbeltez máxima admitida em compressão", "200", "NBR 8800:2008, item 3.3.4"],
     ["g", "Conversão kN ↔ tf", "1 tf = 9,80665 kN", "SI"],
   ];
 
-  const props = [
+  const props = p.tubo ? propsTubo(p) : [
     ["d", "Altura total do perfil", `${fmt(p.d,1)} mm`],
     ["b_f", "Largura da mesa", `${fmt(p.bf,1)} mm`],
     ["t_f", "Espessura da mesa", `${fmt(p.tf,2)} mm`],
@@ -1207,7 +1237,7 @@ function modeloColuna(r){
      r:`I_y = ${fmt(nc.Iy_cm4,0)} cm⁴`},
   ]});
 
-  secoes.push({titulo:"Flambagem local: fator de redução Q", passos:[
+  secoes.push({titulo:"Flambagem local: fator de redução Q", passos: p.tubo ? passosQTubo(p, nc.qa) : [
     {id:"Qs", t:"Mesa sob compressão uniforme — Q_s",
      f:"λ = (b_f/2)/t_f      λ_r = 0,56·√(E/f_y)",
      s:`λ = (${fmt(p.bf,1)}/2)/${fmt(p.tf,2)} = ${fmt(nc.qs.lam,2)}     λ_r = ${fmt(nc.qs.lamR,2)}`,
@@ -1240,7 +1270,7 @@ function modeloColuna(r){
      n:"Limite construtivo da NBR 8800:2008, item 3.3.4: acima de 200 a peça é esbelta demais para uso como elemento comprimido, mesmo que a conta de resistência feche."},
     {id:"lambda0", t:"Índice de esbeltez reduzido",
      f:"λ₀ = √(Q · A · f_y / N_e)",
-     s:`λ₀ = √(${fmt(nc.Q,3)} × ${fmt(p.A,2)} × ${fmt(FY,2)} / ${fmt(nc.Ne,2)})`,
+     s:`λ₀ = √(${fmt(nc.Q,3)} × ${fmt(p.A,2)} × ${fmt(fyDe(p),2)} / ${fmt(nc.Ne,2)})`,
      r:`λ₀ = ${fmt(nc.lambda0,3)}`,
      n:"Compara a resistência ao escoamento da seção efetiva com a carga crítica elástica: λ₀ pequeno indica ruína por escoamento, λ₀ grande indica ruína por flambagem."},
     {id:"chi", t:"Fator de redução por flambagem global",
@@ -1253,7 +1283,7 @@ function modeloColuna(r){
   secoes.push({titulo:"Resistência à compressão e verificação", passos:[
     {id:"Nn", t:"Força axial resistente nominal",
      f:"N_n = χ · Q · A · f_y",
-     s:`N_n = ${fmt(nc.chi,4)} × ${fmt(nc.Q,3)} × ${fmt(p.A,2)} × ${fmt(FY,2)}`,
+     s:`N_n = ${fmt(nc.chi,4)} × ${fmt(nc.Q,3)} × ${fmt(p.A,2)} × ${fmt(fyDe(p),2)}`,
      r:`N_n = ${fmt(nc.Nn,3)} tf`},
     {id:"NcRd", t:"Força axial resistente de cálculo",
      f:"N_c,Rd = N_n / 1,65",
@@ -1292,7 +1322,7 @@ function modeloColuna(r){
     : `O perfil ${p.bitola} NÃO atende: ${!r.okAxial ? "a resistência à compressão é insuficiente" : ""}${(!r.okAxial && !r.esbeltezOk) ? " e " : ""}${!r.esbeltezOk ? "a esbeltez KL/r ultrapassa 200" : ""}.`;
 
   return {
-    modo:"coluna",
+    modo:"coluna", fonte:familiaDe(p).fonte,
     titulo:"Memorial de cálculo — coluna sob compressão axial",
     perfil:p,
     subtitulo:`NBR 8800:2008 · N_sd = ${fmt(cargaKN,2)} kN · KL_x = ${fmt(r.KLxCm/100,2)} m · KL_y = ${fmt(r.KLyCm/100,2)} m`,
@@ -1312,7 +1342,7 @@ function numerarPassos(secoes){
 }
 
 function modeloDe(r){
-  return currentMode === "coluna" ? modeloColuna(r) : modeloViga(r);
+  return r.trelica ? modeloTrelica(r) : currentMode === "coluna" ? modeloColuna(r) : modeloViga(r);
 }
 
 /* ---------------- memorial em HTML (tela + relatório PDF) ---------------- */
@@ -1323,6 +1353,10 @@ function mtabela(cabecalho, linhas, classes, rotulo){
   const th = cabecalho.map(c=>`<th>${c}</th>`).join("");
   const tr = linhas.map(l=>`<tr>${l.map((c,i)=>`<td class="${classes[i]||""}">${mathHtml(c)}</td>`).join("")}</tr>`).join("");
   return `<div class="mtable-wrap" tabindex="0" role="region" aria-label="${rotulo || "Tabela do memorial"}"><table class="mtable"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
+}
+
+function tituloPropsDe(model){
+  return model.tituloProps || `Propriedades do perfil ${model.perfil.bitola}${model.perfil.tubo ? "" : " (tabela GERDAU)"}`;
 }
 
 function renderModeloHtml(model, idx, opts){
@@ -1343,7 +1377,7 @@ function renderModeloHtml(model, idx, opts){
   const exportSection = !comExportar ? "" : `<div class="msection no-print">
     <h4>Exportar este memorial</h4>
     <div class="smath-actions">
-      <button class="smath-btn" type="button" data-idx="${idx}">⇪ Exportar para SMath Studio</button>
+      ${model.perfil.tubo || model.modo === "trelica" ? "" : `<button class="smath-btn" type="button" data-idx="${idx}">⇪ Exportar para SMath Studio</button>`}
       <button class="word-btn" type="button" data-widx="${idx}">📄 Relatório Word (.docx)</button>
       <button class="pdf-btn" type="button" data-pidx="${idx}">🖨 Relatório PDF</button>
       <span class="dl-status" data-dlstatus-txt="${idx}" role="status"></span>
@@ -1359,9 +1393,10 @@ function renderModeloHtml(model, idx, opts){
       ${mtabela(["Símbolo","Descrição","Valor","Origem"], model.entradas, ["sym","","val","src"], `Variáveis de entrada — ${model.perfil.bitola}`)}</div>
     <div class="msection"><h4>B · Constantes e critérios adotados</h4>
       ${mtabela(["Símbolo","Descrição","Valor","Fonte"], model.constantes, ["sym","","val","src"], `Constantes e critérios adotados — ${model.perfil.bitola}`)}</div>
-    <div class="msection"><h4>C · Propriedades do perfil ${model.perfil.bitola} (tabela GERDAU)</h4>
+    <div class="msection"><h4>C · ${tituloPropsDe(model)}</h4>
       ${mtabela(["Símbolo","Descrição","Valor"], model.props, ["sym","","val"], `Propriedades do perfil ${model.perfil.bitola}`)}</div>
     ${secoesHtml}
+    ${(model.tabelas || []).map(t=>`<div class="msection"><h4>${t.titulo}</h4>${mtabela(t.cab, t.linhas, t.classes, t.titulo)}</div>`).join("")}
     <div class="msection"><h4>D · Resumo das variáveis de saída</h4>
       ${mtabela(["Símbolo","Descrição","Valor obtido","Onde foi obtido"], model.saidas, ["sym","","val","src"], `Resumo das variáveis de saída — ${model.perfil.bitola}`)}
       <div class="mconclusao ${model.ok ? "ok" : "fail"}">${mathHtml(model.conclusao)}</div></div>
@@ -1380,7 +1415,7 @@ function render(resultados){
     sincronizarSelecao();
     els.cards.innerHTML = `<div class="empty">
       <h3>Nenhum perfil atende</h3>
-      <p>Nenhum dos 108 perfis da base passa em momento, cortante e flecha para os valores informados.</p>
+      <p>Nenhum dos ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} da base passa em momento, cortante e flecha para os valores informados.</p>
       <ul>
         <li>Reduza o vão ou a carga, ou</li>
         <li>Aumente o limite de flecha (ex.: de L/350 para L/250), ou</li>
@@ -1389,7 +1424,7 @@ function render(resultados){
     </div>`;
     return;
   }
-  els.resMeta.textContent = `${resultados.length} de 108 perfis atendem`;
+  els.resMeta.textContent = `${resultados.length} de ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} atendem`;
   const toShow = resultados.slice(0, shown);
   currentResults = toShow;
   toShow.forEach((r,i)=>{
@@ -1418,13 +1453,13 @@ function render(resultados){
         <div class="check">
           <div class="label">Momento</div>
           <div class="value">${fmt(r.Msd*KN_PER_TF)} / ${fmt(r.Mrd*KN_PER_TF)} kN·m</div>
-          <div class="sub">${fmt(r.Msd,3)} / <b>${fmt(r.Mrd,3)}</b> tf·m — tabela GERDAU: <b>${fmt(r.MrdCat,2)}</b> tf·m</div>
+          <div class="sub">${fmt(r.Msd,3)} / <b>${fmt(r.Mrd,3)}</b> tf·m${r.MrdCat === null ? "" : ` — tabela GERDAU: <b>${fmt(r.MrdCat,2)}</b> tf·m`}</div>
           <span class="pill ${r.okMomento?'ok':'fail'}">${r.okMomento?'OK':'Falha'}</span>
         </div>
         <div class="check">
           <div class="label">Cortante</div>
           <div class="value">${fmt(r.Vsd*KN_PER_TF)} / ${fmt(r.Vrd*KN_PER_TF)} kN</div>
-          <div class="sub">${fmt(r.Vsd,3)} / <b>${fmt(r.Vrd,3)}</b> tf — tabela GERDAU: <b>${fmt(r.VrdCat,2)}</b> tf</div>
+          <div class="sub">${fmt(r.Vsd,3)} / <b>${fmt(r.Vrd,3)}</b> tf${r.VrdCat === null ? "" : ` — tabela GERDAU: <b>${fmt(r.VrdCat,2)}</b> tf`}</div>
           <span class="pill ${r.okCortante?'ok':'fail'}">${r.okCortante?'OK':'Falha'}</span>
         </div>
         ${flechaCheck}
@@ -1654,7 +1689,7 @@ function buildWordParas(model, figuras){
 
   paras.push(wPara("Vão & Carga — memorial de cálculo", {bold:true, size:34, align:"center", spaceAfter:60}));
   paras.push(wPara(mathTxt(model.titulo), {size:24, align:"center", spaceAfter:60}));
-  paras.push(wPara(`Perfil: ${p.bitola}  —  ${fmt(p.massa,1)} kg/m`, {bold:true, size:26, align:"center", spaceAfter:120}));
+  paras.push(wPara(`${model.rotuloPerfil || "Perfil"}: ${p.bitola}  —  ${fmt(p.massa,1)} kg/m`, {bold:true, size:26, align:"center", spaceAfter:120}));
   paras.push(wPara(mathTxt(model.subtitulo), {size:18, align:"center", color:"555555", spaceAfter:60}));
   paras.push(wPara(`Relatório gerado em ${dataStr}`, {size:16, align:"center", color:"777777", spaceAfter:240}));
 
@@ -1673,11 +1708,11 @@ function buildWordParas(model, figuras){
   paras.push(wTituloSecao("B. Constantes e critérios adotados"));
   paras.push(wTabela([["Símbolo","Descrição","Valor","Fonte"], ...model.constantes], [1150, 3200, 2700, 2588]));
 
-  paras.push(wTituloSecao(`C. Propriedades do perfil ${p.bitola} (Tabela de Vãos e Cargas GERDAU)`));
+  paras.push(wTituloSecao(`C. ${tituloPropsDe(model)}`));
   paras.push(wTabela([["Símbolo","Descrição","Valor"], ...model.props], [1300, 5200, 3138]));
 
   // Figura 2: desenho cotado da seção transversal do perfil
-  if(figuras[1]) paras.push(figura(1));
+  figuras.slice(1).forEach((_,i)=> paras.push(figura(i+1)));
 
   model.secoes.forEach(sec=>{
     paras.push(wTituloSecao(`${sec.num}. ${sec.titulo}`));
@@ -1692,11 +1727,16 @@ function buildWordParas(model, figuras){
     });
   });
 
+  (model.tabelas || []).forEach(t=>{
+    paras.push(wTituloSecao(t.titulo));
+    paras.push(wTabela([t.cab, ...t.linhas], t.larguras));
+  });
+
   paras.push(wTituloSecao("D. Resumo das variáveis de saída"));
   paras.push(wTabela([["Símbolo","Descrição","Valor obtido","Onde foi obtido"], ...model.saidas], [1150, 3500, 3000, 1988]));
   paras.push(wPara(mathTxt(model.conclusao), {bold:true, size:20, color: model.ok ? "256B4D" : "A1332C", spaceBefore:120, spaceAfter:120}));
 
-  paras.push(wPara("Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Em especial, não são cobertos aqui: flambagem lateral com torção fora do regime Lb ≤ Lp, ligações, estabilidade global, vibrações e demais estados-limites. Fonte dos dados de perfil: Tabela de Vãos e Cargas GERDAU, 5ª ed. 2018.",
+  paras.push(wPara("Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Em especial, não são cobertos aqui: flambagem lateral com torção fora do regime Lb ≤ Lp, ligações, estabilidade global, vibrações e demais estados-limites. Fonte dos dados de perfil: " + model.fonte + ".",
     {italic:true, size:15, color:"777777", spaceBefore:320}));
   return paras;
 }
@@ -1749,7 +1789,7 @@ function renderColuna(resultados){
     sincronizarSelecao();
     els.cards.innerHTML = `<div class="empty">
       <h3>Nenhum perfil atende</h3>
-      <p>Nenhum dos 108 perfis da base resiste à carga axial e/ou satisfaz o limite de esbeltez (KL/r ≤ 200) para os comprimentos informados.</p>
+      <p>Nenhum dos ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} da base resiste à carga axial e/ou satisfaz o limite de esbeltez (KL/r ≤ 200) para os comprimentos informados.</p>
       <ul>
         <li>Reduza a carga axial, ou</li>
         <li>Reduza Lx/Ly (adicione travamentos intermediários), ou</li>
@@ -1758,7 +1798,7 @@ function renderColuna(resultados){
     </div>`;
     return;
   }
-  els.resMeta.textContent = `${resultados.length} de 108 perfis atendem`;
+  els.resMeta.textContent = `${resultados.length} de ${perfisAtuais().length} ${FAMILIAS[familiaAtual].nome} atendem`;
   const toShow = resultados.slice(0, shown);
   currentResults = toShow;
   toShow.forEach((r,i)=>{
@@ -1808,7 +1848,7 @@ function renderColuna(resultados){
 // abre aquele <details>. Sem isso, arrastar o slider do vão recalcularia seis memoriais
 // completos a cada quadro. O evento "toggle" não borbulha: daí o listener em captura.
 function memorialHtmlPara(r, idx){
-  return currentMode === "coluna" ? renderColunaMemorial(r, idx) : renderMemorial(r, idx);
+  return renderModeloHtml(modeloDe(r), idx);
 }
 els.cards.addEventListener("toggle", (ev)=>{
   const det = ev.target;
@@ -1840,13 +1880,14 @@ function sincronizarSelecao(){
 
   if(els.perfilSelect){
     els.perfilSelect.innerHTML = currentResults.map((r,i)=>
+      r.trelica ? `<option value="${i}" selected>${r.perfil.bitola} — ${fmt(r.massaTotal,0)} kg</option>` :
       `<option value="${i}"${i===idx ? " selected" : ""}>${i+1}. ${r.perfil.bitola} — ${fmt(r.perfil.massa,1)} kg/m${i===0 ? " (mais leve que atende)" : ""}</option>`
     ).join("");
     els.perfilSelect.value = String(idx);
   }
 
   els.cards.querySelectorAll(".card").forEach((card, i)=>{
-    const escolhido = i === idx;
+    const escolhido = i === idx && currentMode !== "trelica";
     card.classList.toggle("selected", escolhido);
     const btn = card.querySelector(".select-btn");
     if(btn){
@@ -2003,6 +2044,8 @@ const DIAGRAM_EXPORT_STYLE = `
   .dg-shear-line{stroke:#C1592C;fill:none;}
   .dg-dim{stroke:#56697A;}
   .ps-steel{fill:#F3F6F7;stroke:#16212B;stroke-width:1.4;stroke-linejoin:round;}
+  .ps-vazio{fill:#FFFFFF;stroke:#16212B;stroke-width:1.4;}
+  .dg-halo{paint-order:stroke;stroke:#FFFFFF;stroke-width:3.5px;stroke-linejoin:round;}
   .ps-axis{stroke:#56697A;stroke-width:1;}
   .ps-axis-label{font-family:"IBM Plex Mono",monospace;font-size:11px;fill:#56697A;font-style:italic;}
   .ps-dim{stroke:#24557E;stroke-width:1;fill:none;}
@@ -2095,6 +2138,10 @@ async function coletarFiguras(r, model){
   };
 
   await adicionar(diagramaSvgXml(), model.legendaDiagrama, 4600000);
+  if(r.trelica){
+    for(const k of r.grupos) await adicionar(buildProfileSvg(r.sec[k]), `${GRUPOS_TRELICA[k]} — ${r.sec[k].bitola}, cotas em mm`, 1700000);
+    return figuras;
+  }
   await adicionar(buildProfileSvg(r.perfil),
     `Seção transversal do perfil ${r.perfil.bitola} — cotas em mm, eixos principais x-x e y-y`, 3200000);
   return figuras;
@@ -2111,6 +2158,8 @@ if(els.dlDiagramBtn){
       if(currentMode === "coluna"){
         const lxTxt = (parseFloat(els.colLx.value) || 0).toFixed(1).replace(".", "-");
         filename = `diagrama_coluna_lx${lxTxt}m.png`;
+      } else if(currentMode === "trelica"){
+        filename = `diagrama_trelica_${els.treTipo.value}.png`;
       } else {
         const tipo = document.querySelector('input[name="tipo"]:checked').value;
         const vaoTxt = (parseFloat(els.vao.value) || 0).toFixed(1).replace(".", "-");
@@ -2129,8 +2178,55 @@ if(els.dlDiagramBtn){
   el.addEventListener("change", recalc);
 });
 
+/* ---------------- tipo de perfil e treliça ---------------- */
+
+function aplicarFamilia(){
+  familiaAtual = els.familia.value;
+  els.acoField.hidden = familiaAtual === "w";
+}
+els.familia.addEventListener("change", ()=>{
+  familiaPorModo[document.querySelector('input[name="modo"]:checked').value] = els.familia.value;
+  aplicarFamilia();
+  recalc();
+});
+els.aco.addEventListener("change", ()=>{ definirAcoTubo(els.aco.value); recalc(); });
+
+const trelicaFixos = {};            // bitola escolhida à mão para cada grupo de barras
+let treLbsTocado = false, treLbiTocado = false;
+els.treLbs.addEventListener("input", ()=>{ treLbsTocado = true; });
+els.treLbi.addEventListener("input", ()=>{ treLbiTocado = true; });
+els.trussFields.addEventListener("input", recalc);
+els.cards.addEventListener("change", ev=>{
+  const grupo = ev.target.dataset && ev.target.dataset.grupo;
+  if(!grupo) return;
+  trelicaFixos[grupo] = ev.target.value;
+  recalc();
+  const sel = document.getElementById("tre_"+grupo);      // os cartões foram refeitos: devolve o foco
+  if(sel) sel.focus({preventScroll:true});
+});
+
+function recalcTrelica(){
+  const num = el => parseFloat(el.value) || 0;
+  const L = num(els.treL), H = num(els.treH), hApoio = Math.max(0, num(els.treH0)), N = Number(els.treN.value);
+  if(!treLbsTocado) els.treLbs.value = +(L/N).toFixed(2);
+  if(!treLbiTocado) els.treLbi.value = +(L/2).toFixed(2);
+  currentMode = "trelica";
+  if(L <= 0 || H <= 0 || num(els.treLbs) <= 0 || num(els.treLbi) <= 0 || (hApoio > 0 && hApoio < 0.1)){
+    currentResults = []; sincronizarSelecao();
+    els.moreBtn.hidden = true; els.resMeta.textContent = ""; els.diagramWrap.innerHTML = "";
+    els.cards.innerHTML = `<div class="empty"><h3>Revise as medidas</h3><p>Vão, altura no meio e travamentos precisam ser maiores que zero. A altura no apoio pode ser 0 (treliça triangular) ou a partir de 0,10 m.</p></div>`;
+    return;
+  }
+  const r = calcularTrelica({tipo:els.treTipo.value, L, H, hApoio, N,
+    qBaixo:Math.max(0, num(els.treQ1))*TF_PER_KN, qCima:Math.max(0, num(els.treQ2))*TF_PER_KN, banzoCarga:els.treBanzo.value,
+    lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null, familia:familiaAtual, fixos:trelicaFixos});
+  els.diagramWrap.innerHTML = buildTrelicaSvg(r);
+  renderTrelica(r);
+}
+
 function recalc(){
   const modo = document.querySelector('input[name="modo"]:checked').value;
+  if(modo === "trelica"){ recalcTrelica(); return; }
   if(modo === "coluna"){
     recalcColuna();
     return;
@@ -2212,6 +2308,14 @@ function buildPrintReportFor(r, idx, isRecommended){
       <div><b>Ly / Ky:</b> ${fmt(r.LyM,2)} m / ${fmt(r.Ky,2)} → KLy = ${fmt(r.KLyCm/100,2)} m</div>
     </div>`;
     memorialHtml = renderColunaMemorial(r, idx, {exportar:false});
+  } else if(r.trelica){
+    inputsHtml = `<div class="pr-inputs">
+      <div><b>Verificação:</b> ${p.bitola}</div>
+      <div><b>Altura no meio / no apoio:</b> ${fmt(r.ent.H,2)} m / ${fmt(r.ent.hApoio,2)} m</div>
+      <div><b>Painéis:</b> ${r.ent.N} de ${fmt(r.g.a,2)} m</div>
+      <div><b>Carga para baixo / para cima:</b> ${fmt(r.ent.qBaixo*KN_PER_TF,2)} / ${fmt(r.ent.qCima*KN_PER_TF,2)} kN/m</div>
+    </div>`;
+    memorialHtml = renderModeloHtml(modeloTrelica(r), idx, {exportar:false});
   } else {
     inputsHtml = `<div class="pr-inputs">
       <div><b>Verificação:</b> Viga — flexão</div>
@@ -2229,11 +2333,11 @@ function buildPrintReportFor(r, idx, isRecommended){
       <div class="pr-meta">Relatório de pré-dimensionamento — NBR 8800:2008 · gerado em ${dataStr}</div>
     </div>
     ${inputsHtml}
-    <h2 class="pr-h2">Perfil ${isRecommended ? "recomendado" : "selecionado"}: ${p.bitola} — ${fmt(p.massa,1)} kg/m</h2>
-    <div class="pr-diagram">${els.diagramWrap.innerHTML}</div>
-    <div class="profile-fig">${buildProfileSvg(p)}</div>
+    <h2 class="pr-h2">${r.trelica ? `${p.bitola} — ${fmt(r.massaTotal,0)} kg` : `Perfil ${isRecommended ? "recomendado" : "selecionado"}: ${p.bitola} — ${fmt(p.massa,1)} kg/m`}</h2>
+    <div class="pr-diagram${r.trelica ? " pr-trelica" : ""}">${els.diagramWrap.innerHTML}</div>
+    ${r.trelica ? `<div class="pr-secoes">${r.grupos.map(k=>`<figure>${buildProfileSvg(r.sec[k])}<figcaption>${GRUPOS_TRELICA[k]}<br>${r.sec[k].bitola}</figcaption></figure>`).join("")}</div>` : `<div class="profile-fig">${buildProfileSvg(p)}</div>`}
     <div class="memorial-body">${memorialHtml}</div>
-    <div class="pr-footer">Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Fonte dos dados de perfil: Tabela de Vãos e Cargas GERDAU, 5ª ed. 2018.</div>
+    <div class="pr-footer">Ferramenta de pré-dimensionamento — não substitui a verificação e a ART de um engenheiro responsável. Fonte dos dados de perfil: ${modeloDe(r).fonte}.</div>
   `;
 }
 

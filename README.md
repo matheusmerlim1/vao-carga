@@ -7,6 +7,8 @@ Seleciona o perfil W/HP Gerdau mais leve para um vão e um carregamento informad
 Inclui:
 
 - Diagrama de carregamento (reações, força cortante e momento fletor), atualizado ao vivo.
+- **Tubos**: quadrados, retangulares e circulares (ASTM A500 Gr. B ou C) na viga, na coluna e na treliça, com flambagem local e lateral com torção conforme a NBR 8800:2008. Propriedades calculadas das dimensões nominais, com espessura de cálculo 0,93·t (`js/tubos.js`).
+- **Treliça** biapoiada Pratt, Howe ou Warren, de banzos paralelos, duas águas ou triangular: esforço em cada barra, carga para baixo e sucção, escolha do perfil mais leve por grupo de barras, flecha e memorial (`js/trelica.js`). Não verifica ligações nem carga fora dos nós.
 - **Sentido das cargas**: cada carga (a distribuída ou cada uma das 1, 2 ou 3 concentradas) pode agir para baixo ou para cima. O diagrama, as verificações, a flecha e o memorial seguem o sentido; a ferramenta avisa quando há momento negativo ou arrancamento no apoio.
 - **Escolha do perfil**: botão `Selecionar` em cada cartão e uma lista suspensa na barra de relatórios. A escolha sobrevive a um recálculo (mudar vão, carga ou mostrar mais alternativas) e é ela que alimenta os dois relatórios.
 - **Relatório PDF** do perfil escolhido (impressão do navegador → *Salvar como PDF*).

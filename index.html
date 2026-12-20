@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%97%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Vão &amp; Carga</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261219">
+<link rel="stylesheet" href="css/style.css?v=20261219b">
 
 </head>
 <body>
@@ -20,7 +20,7 @@
           <h1>Vão &amp; Carga</h1>
           <span class="tag">NBR 8800:2008</span>
         </div>
-        <p>Seleciona o perfil <strong>W/HP Gerdau</strong> mais leve para o vão e o carregamento informados — cálculo por Estados Limites, valores de serviço.</p>
+        <p>Seleciona o perfil <strong>W/HP Gerdau ou o tubo</strong> mais leve para vigas, colunas e treliças — cálculo por Estados Limites, valores de serviço.</p>
       </div>
     </div>
     <div class="source">
@@ -28,8 +28,8 @@
         <span id="themeIcon" aria-hidden="true">☀</span> <span id="themeText">Tela clara</span>
       </button>
       <div style="margin-top:8px;">
-        Base: <strong>108 perfis</strong> — Tabela de Bitolas W/HP<br>
-        Fonte: Tabela de Vãos e Cargas GERDAU, 5ª ed. 2018
+        Base: <strong>108 perfis</strong> W/HP e <strong>155 tubos</strong><br>
+        Fonte dos W/HP: Tabela de Vãos e Cargas GERDAU, 5ª ed. 2018
       </div>
     </div>
   </header>
@@ -44,8 +44,26 @@
         <div class="mode-grid" id="modeGrid">
           <label class="mode-opt"><input type="radio" name="modo" value="viga" checked><span>Viga <small>(flexão)</small></span></label>
           <label class="mode-opt"><input type="radio" name="modo" value="coluna"><span>Coluna <small>(compressão axial)</small></span></label>
+          <label class="mode-opt"><input type="radio" name="modo" value="trelica"><span>Treliça <small>(barras)</small></span></label>
         </div>
       </fieldset>
+
+      <div class="field">
+        <label for="familia">Tipo de perfil</label>
+        <select id="familia">
+          <option value="w" selected>W / HP laminado (Gerdau)</option>
+          <option value="ret">Tubo quadrado ou retangular</option>
+          <option value="circ">Tubo circular</option>
+        </select>
+      </div>
+      <div class="field" id="acoField" hidden>
+        <label for="aco">Aço do tubo</label>
+        <select id="aco">
+          <option value="B" selected>A500 Gr. B (315 ou 290 MPa)</option>
+          <option value="C">A500 Gr. C (345 ou 315 MPa)</option>
+        </select>
+        <div class="help">O menor valor é o do tubo circular. Medidas nominais de tubos com costura. Confirme bitola, espessura e aço com o fornecedor.</div>
+      </div>
 
       <div id="beamFields">
 
@@ -185,6 +203,125 @@
 
       </div>
 
+      <div id="trussFields" hidden>
+
+        <div class="field">
+          <label for="treTipo">Tipo de treliça</label>
+          <select id="treTipo">
+            <option value="pratt" selected>Pratt — diagonais descem para o meio</option>
+            <option value="howe">Howe — diagonais sobem para o meio</option>
+            <option value="warren">Warren — diagonais em zigue-zague, com montantes</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="treL">Vão da treliça</label>
+          <div class="row">
+            <input type="number" id="treL" min="1" step="0.5" value="12">
+            <span class="unit">m</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="treH">Altura no meio do vão</label>
+          <div class="row">
+            <input type="number" id="treH" min="0" step="0.1" value="1.2">
+            <span class="unit">m</span>
+          </div>
+          <div class="help">Costuma ficar entre L/8 e L/15.</div>
+        </div>
+
+        <div class="field">
+          <label for="treH0">Altura no apoio</label>
+          <div class="row">
+            <input type="number" id="treH0" min="0" step="0.1" value="1.2">
+            <span class="unit">m</span>
+          </div>
+          <div class="help">Igual à do meio: banzos paralelos. Menor: duas águas. Zero: triangular (tesoura).</div>
+        </div>
+
+        <div class="field">
+          <label for="treN">Número de painéis</label>
+          <select id="treN">
+            <option value="4">4</option>
+            <option value="6">6</option>
+            <option value="8" selected>8</option>
+            <option value="10">10</option>
+            <option value="12">12</option>
+            <option value="14">14</option>
+            <option value="16">16</option>
+            <option value="18">18</option>
+            <option value="20">20</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="treQ1">Carga para baixo</label>
+          <div class="row">
+            <input type="number" id="treQ1" min="0" step="0.1" value="6">
+            <span class="unit">kN/m</span>
+          </div>
+          <div class="help">Permanente + variável, por metro de treliça, <strong>sem</strong> o peso próprio dela, que é somado automaticamente.</div>
+        </div>
+
+        <div class="field">
+          <label for="treQ2">Carga para cima (vento de sucção)</label>
+          <div class="row">
+            <input type="number" id="treQ2" min="0" step="0.1" value="0">
+            <span class="unit">kN/m</span>
+          </div>
+          <div class="help">Valor líquido, se houver. É verificada como um segundo caso, sem a carga para baixo.</div>
+        </div>
+
+        <div class="field">
+          <label for="treBanzo">Banzo que recebe a carga</label>
+          <select id="treBanzo">
+            <option value="sup" selected>Superior (telhado, piso em cima)</option>
+            <option value="inf">Inferior (carga pendurada)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="treLbs">Travamento lateral do banzo superior</label>
+          <div class="row">
+            <input type="number" id="treLbs" min="0" step="0.1" value="1.5">
+            <span class="unit">m</span>
+          </div>
+          <div class="help">Distância entre terças ou contraventamentos que impedem o banzo de sair do plano. Começa igual ao painel.</div>
+        </div>
+
+        <div class="field">
+          <label for="treLbi">Travamento lateral do banzo inferior</label>
+          <div class="row">
+            <input type="number" id="treLbi" min="0" step="0.1" value="6">
+            <span class="unit">m</span>
+          </div>
+          <div class="help">Importante na sucção, quando o banzo inferior fica comprimido. Começa em metade do vão.</div>
+        </div>
+
+        <div class="field">
+          <label for="treFlecha">Limite de flecha</label>
+          <select id="treFlecha">
+            <option value="180">L/180</option>
+            <option value="250" selected>L/250 — cobertura</option>
+            <option value="350">L/350 — piso</option>
+            <option value="">Não verificar flecha</option>
+          </select>
+        </div>
+
+        <details class="explain">
+          <summary>Como o cálculo é feito</summary>
+          <div class="body">
+            <p><strong>Esforços:</strong> treliça biapoiada com barras rotuladas e cargas nos nós. O esforço em cada barra sai do equilíbrio dos nós, com o peso próprio incluído.</p>
+            <p><strong>Barras:</strong> tração com A·f<sub>y</sub>/1,65 e compressão com χ·Q·A·f<sub>y</sub>/1,65 (NBR 8800:2008), K = 1. Esbeltez até 200 na compressão e 300 na tração.</p>
+            <p><strong>Escolha:</strong> cada grupo (banzos, diagonais e montantes) recebe o perfil mais leve que atende em todas as suas barras. Diagonais e montantes não passam da largura dos banzos. Você pode trocar o perfil de cada grupo no cartão dele.</p>
+            <p><strong>Flecha:</strong> trabalhos virtuais, com a carga total. Se passar do limite, os banzos são engrossados.</p>
+            <p><strong>Não verifica:</strong> ligações entre barras, ruptura na seção líquida, flexão por carga fora dos nós e estabilidade do conjunto.</p>
+          </div>
+        </details>
+
+      </div>
+
     </section>
 
     <!-- ================= RESULTADOS ================= -->
@@ -238,7 +375,9 @@
 
 <div id="printReport"></div>
 
-<script src="js/script.js?v=20261219"></script>
+<script src="js/tubos.js?v=20261219b"></script>
+<script src="js/trelica.js?v=20261219b"></script>
+<script src="js/script.js?v=20261219b"></script>
 
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">
