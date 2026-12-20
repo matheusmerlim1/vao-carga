@@ -449,6 +449,10 @@ Object.keys(LOAD_PATTERNS).forEach((key,i)=>{
   loadGrid.appendChild(lab);
 });
 
+// mesmos desenhos da viga para a treliça; o valor escolhido fica no campo oculto treCarga
+document.getElementById("treCargaGrid").innerHTML = [["uniforme","Distribuída (kN/m)"],["ponto_meio","1 carga pontual (kN)"],["dois_tercos","2 cargas pontuais (kN)"],["tres_quartos","3 cargas pontuais (kN)"]].map(([k,rot],i)=>
+  `<label class="load-opt"><input type="radio" name="treForma" value="${i}"${i===0 ? " checked" : ""}>${LOAD_SVGS[k]}<span>${rot}</span></label>`).join("");
+
 const els = {
   vao: document.getElementById("vao"), vaoRange: document.getElementById("vaoRange"),
   carga: document.getElementById("carga"), cargaLabel: document.getElementById("cargaLabel"), cargaHelp: document.getElementById("cargaHelp"),
@@ -475,7 +479,7 @@ const els = {
   trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
   treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
   familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treFbs","treFbi","treFdi","treFmo","treAcoU","treAcoUField","treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  ...Object.fromEntries(["treAcoU","treAcoUField","treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -2295,7 +2299,8 @@ els.trussFields.addEventListener("input", ev=>{
   const id = ev.target.id;
   if(id === "treN") treEdit = novaEdicao();
   if(id === "treAcoU") definirAcoAberto(els.treAcoU.value);
-  if(id === "treN" || id === "treCarga") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
+  if(ev.target.name === "treForma") els.treCarga.value = ev.target.value;
+  if(id === "treN" || ev.target.name === "treForma") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
   if(ev.target.dataset.ponto) trePontos[ev.target.dataset.ponto] = Number(ev.target.value);
   if(id === "treL") treEdit.x = null;
   if(id === "treH" || id === "treH0") treEdit.h = null;
@@ -2306,11 +2311,14 @@ els.trussFields.addEventListener("input", ev=>{
 els.treVer.addEventListener("change", recalc);
 ligarEditorTrelica();
 els.cards.addEventListener("change", ev=>{
-  const grupo = ev.target.dataset && ev.target.dataset.grupo;
-  if(!grupo) return;
-  trelicaFixos[grupo] = ev.target.value;
+  const {grupo, tipo} = ev.target.dataset || {};
+  if(!grupo && !tipo) return;
+  if(tipo){
+    treFamilias[tipo] = ev.target.value === familiaAtual ? "" : ev.target.value;
+    trelicaFixos[tipo] = "";                               // a medida era do tipo anterior
+  } else trelicaFixos[grupo] = ev.target.value;
   recalc();
-  const sel = document.getElementById("tre_"+grupo);      // os cartões foram refeitos: devolve o foco
+  const sel = document.getElementById(tipo ? "tip_"+tipo : "tre_"+grupo);      // os cartões foram refeitos: devolve o foco
   if(sel) sel.focus({preventScroll:true});
 });
 
@@ -2326,13 +2334,14 @@ function lerTrelica(){
     banzoCarga:els.treBanzo.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
     pontos:trePontos.length ? [...trePontos] : null,
     familia:familiaAtual, fixos:trelicaFixos,
-    familias:{bs:els.treFbs.value, bi:els.treFbi.value, di:els.treFdi.value, mo:els.treFmo.value}};
+    familias:{...treFamilias}};
 }
 
 function recalcTrelica(){
   currentMode = "trelica";
   const ent = lerTrelica(), erro = validarTrelica(ent);
-  els.treAcoUField.hidden = !Object.values(ent.familias).some(Boolean);
+  els.acoField.hidden = !["bs","bi","di","mo"].some(k=> /^(ret|tq|tr|circ)$/.test(familiaGrupo(ent, k)));
+  els.treAcoUField.hidden = !Object.values(ent.familias).some(f=> /^(U|L|2L|Ch)/.test(f));
   montarPontosTrelica(ent.x);
   if(erro){
     currentResults = []; sincronizarSelecao();

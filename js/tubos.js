@@ -71,6 +71,8 @@ const FONTE_TUBO = "propriedades calculadas a partir das dimensões nominais, co
 const FAMILIAS = {
   w:   {nome:"perfis W/HP", fonte:"Tabela de Vãos e Cargas GERDAU, 5ª ed. 2018", lista:()=>PERFIS},
   ret: {nome:"tubos quadrados e retangulares", fonte:FONTE_TUBO, lista:()=>TUBOS.filter(p=>p.tubo==="ret")},
+  tq:  {nome:"tubos quadrados", fonte:FONTE_TUBO, lista:()=>TUBOS.filter(p=>p.tubo==="ret" && p.d===p.bf)},
+  tr:  {nome:"tubos retangulares", fonte:FONTE_TUBO, lista:()=>TUBOS.filter(p=>p.tubo==="ret" && p.d!==p.bf)},
   circ:{nome:"tubos circulares", fonte:FONTE_TUBO, lista:()=>TUBOS.filter(p=>p.tubo==="circ")},
 };
 function familiaDe(p){ return FAMILIAS[p.tubo || "w"]; }

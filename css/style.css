@@ -203,7 +203,8 @@ fieldset{border:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8
 .sentido-opt:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}
 
 .mode-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
-.tre-escolha{margin-top:12px;}
+.tre-escolha{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;}
+#trussFields > .help, #trussFields fieldset .help{font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:0;}
 #trePontos:empty{display:none;}
 #trePontos .field + .field{margin-top:12px;}
 #testeRes .veredito{margin:10px 0 0;}

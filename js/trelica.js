@@ -42,8 +42,12 @@ function montarPontosTrelica(x){
     campos.forEach((c,j)=>{ [...c.options].forEach((o,i)=>{ o.text = texto(i); }); c.value = trePontos[j]; });
   else els.trePontos.innerHTML = trePontos.map((no,j)=>`<div class="field"><label for="trePonto${j}">${n > 1 ? `Posição da carga ${j+1}` : "Posição da carga"}</label><select id="trePonto${j}" data-ponto="${j}">${x.map((_,i)=>`<option value="${i}"${i===no ? " selected" : ""}>${texto(i)}</option>`).join("")}</select></div>`).join("");
   els.trussFields.querySelectorAll("[data-uni]").forEach(u=>{ u.textContent = n ? "kN" : "kN/m"; });
-  els.treCargaAjuda.textContent = n ? `${n > 1 ? "Os valores abaixo são de cada carga, em kN." : "Os valores abaixo são em kN."} A carga entra sempre em um nó; troque o nó se precisar.`
-    : "Os valores abaixo são por metro de treliça.";
+  els.treCargaAjuda.textContent = n ? `Valores em kN${n > 1 ? ", de cada carga" : ""}. A carga entra sempre em um nó; troque o nó se precisar.`
+    : "Valores por metro de treliça, em kN/m.";
+  const cada = n > 1 ? " (cada uma)" : "";
+  [["treG","Carga permanente","Carga pontual permanente"],["treQ","Sobrecarga (variável)","Carga pontual variável"]].forEach(([id,dist,pont])=>{
+    document.querySelector(`label[for="${id}"]`).textContent = n ? pont+cada : dist;
+  });
 }
 
 function formaTrelica(b, ed){
@@ -120,6 +124,11 @@ function influenciaTrelica(g){
 const somaProd = (u, v)=> u.reduce((s,x,i)=> s + x*v[i], 0);
 
 // tipo de perfil de cada grupo: o da treliça ou o escolhido para o grupo ("Ud" = U deitado, "Up" = U em pé)
+const TIPOS_PERFIL = {ret:"Tubo quadrado ou retangular", tq:"Tubo quadrado", tr:"Tubo retangular", circ:"Tubo circular", w:"W / HP laminado",
+  Ud:"Perfil U deitado (alma horizontal)", Up:"Perfil U em pé (alma vertical)", U:"Perfil U", L:"Cantoneira simples", "2L":"Cantoneira dupla", Ch:"Chapa (barra chata)"};
+// a regra da cantoneira simples (E.1.4) é para barra ligada nas pontas: não vale para banzo contínuo
+const TIPOS_BANZO = ["tq","tr","ret","circ","w","Ud","Up","2L","Ch"], TIPOS_INTERNA = ["tq","tr","ret","circ","w","U","L","2L","Ch"];
+let treFamilias = {bs:"", bi:"", di:"", mo:""};                    // "" = o tipo de perfil do painel
 function familiaGrupo(ent, k){ const c = (ent.familias || {})[k]; return !c ? ent.familia : c[0] === "U" ? "U" : c; }
 function listaGrupo(ent, k){ return [...FAMILIAS[familiaGrupo(ent, k)].lista()].sort((x,y)=> x.massa-y.massa); }
 function giroU(ent, k){ return (ent.familias || {})[k] === "Ud" ? (k === "bs" ? "baixo" : "cima") : ""; }
@@ -422,7 +431,7 @@ function modeloTrelica(r){
   const constantes = [
     ...["ret","circ"].flatMap(t=>{ const p = perfis.find(x=>x.tubo === t); return p ? constantesTubo(p) : []; }),
     ...(perfis.some(p=>!p.tubo && !p.aberto) ? [["f_y", "Resistência ao escoamento do aço dos W/HP", "3,45 tf/cm² = 345 MPa", "ASTM A572 Gr.50"]] : []),
-    ...(perfis.some(p=>p.aberto) ? [["f_y ; f_u", "Escoamento e ruptura do aço dos U e cantoneiras", `${fmt(ACOS_ABERTO[acoAberto].fy*100,0)} e ${fmt(ACOS_ABERTO[acoAberto].fu*100,0)} MPa`, ACOS_ABERTO[acoAberto].nome],
+    ...(perfis.some(p=>p.aberto) ? [["f_y ; f_u", "Escoamento e ruptura do aço dos U, cantoneiras e chapas", `${fmt(ACOS_ABERTO[acoAberto].fy*100,0)} e ${fmt(ACOS_ABERTO[acoAberto].fu*100,0)} MPa`, ACOS_ABERTO[acoAberto].nome],
       ["G", "Módulo de elasticidade transversal", "770 tf/cm² ≈ 77 GPa", "NBR 8800:2008"]] : []),
     ["E", "Módulo de elasticidade do aço", "2000 tf/cm² ≈ 200 GPa", "NBR 8800:2008"],
     ["γ_a1", "Coeficiente de ponderação da resistência", "1,10", "NBR 8800:2008"],
@@ -465,12 +474,12 @@ function modeloTrelica(r){
       resumo.push([`${nome} — compressão`, `N_sd = ${kn(N)} (${comb(caso)})`, `N_c,Rd = ${kn(nc.NcRd)}`, `${fmt(u*100,1)} %`, sit(u<=1)]);
     }
     if(v.trac){
-      const {b, N, u, caso} = v.trac, lig = p.aberto && (k === "di" || k === "mo");
+      const {b, N, u, caso} = v.trac, lig = p.aberto && (k === "di" || k === "mo"), ct = lig && fmt(ctAberto(p),2);
       passos.push({id:"T"+k, t:`Verificação à tração — barra ${b.nome}, ${comb(caso)}`, 
-        f: lig ? "N_t,Rd = mín(A·f_y/1,10 ; 0,60·A·f_u/1,35) ≥ N_sd" : "N_t,Rd = A·f_y/1,10 ≥ N_sd",
-        s:(lig ? `mín(${fmt(p.A,2)} × ${fmt(fy,2)}/1,10 ; 0,60 × ${fmt(p.A,2)} × ${fmt(p.fu,2)}/1,35)` : `N_t,Rd = ${fmt(p.A,2)} × ${fmt(fy,2)} / 1,10`) + `     N_sd = ${kn(N)}`,
+        f: lig ? `N_t,Rd = mín(A·f_y/1,10 ; ${ct}·A·f_u/1,35) ≥ N_sd` : "N_t,Rd = A·f_y/1,10 ≥ N_sd",
+        s:(lig ? `mín(${fmt(p.A,2)} × ${fmt(fy,2)}/1,10 ; ${ct} × ${fmt(p.A,2)} × ${fmt(p.fu,2)}/1,35)` : `N_t,Rd = ${fmt(p.A,2)} × ${fmt(fy,2)} / 1,10`) + `     N_sd = ${kn(N)}`,
         r:`N_t,Rd = ${kn(v.NtRd)}   →  aproveitamento ${fmt(u*100,1)} %`, ok:u<=1,
-        n: lig ? "C_t = 0,60 é o menor valor aceito pela norma (5.2.5) e cobre a ligação por parte da seção. Vale para ligação soldada; com furos, verificar a seção líquida."
+        n: lig ? `C_t = ${ct} é o menor valor aceito pela norma (5.2.5) para este tipo de ligação. ${p.aberto === "Ch" ? "Solda nos dois lados, com comprimento de pelo menos a largura da chapa" : "Ligação soldada"}; com furos, verificar a seção líquida.`
           : "Escoamento da seção bruta. A ruptura na seção líquida depende da ligação e deve ser verificada com ela."});
       resumo.push([`${nome} — tração`, `N_sd = ${kn(N)} (${comb(caso)})`, `N_t,Rd = ${kn(v.NtRd)}`, `${fmt(u*100,1)} %`, sit(u<=1)]);
     }
@@ -541,25 +550,32 @@ function avisosTrelica(r){
   if(["bs","bi"].some(k=>(r.ent.familias || {})[k] === "Up")) av.push("U em pé: a ligação só pela alma fica fora do centro do perfil. Esse momento não está na conta.");
   if(int.some(k=>ab(k) === "U")) av.push("Diagonal ou montante em U: a conta supõe a carga no centro do perfil, com as duas abas ligadas. Se ligar só pela alma, verifique o momento à parte.");
   if(int.some(k=>ab(k) === "L")) av.push("Cantoneira simples: ligue a mesma aba nas duas pontas, com solda ou pelo menos dois parafusos.");
-  if(int.some(k=>ab(k) === "2L")) av.push(`Cantoneira dupla: afastada ${VAO_2L} mm pela chapa de nó e presa por espaçadores ao longo da barra. Entre espaçadores, L/r_z de cada cantoneira deve ser no máximo metade da esbeltez do conjunto.`.replace("r_z", "r<sub>z</sub>"));
+  if(["bs","bi"].some(k=>ab(k) === "Ch")) av.push("Banzo em chapa: diagonais soldadas na face ficam fora do centro da chapa. Esse momento não está na conta.");
+  if(r.grupos.some(k=>ab(k) === "2L")) av.push(`Cantoneira dupla: afastada ${VAO_2L} mm pela chapa de nó e presa por espaçadores ao longo da barra. Entre espaçadores, L/r_z de cada cantoneira deve ser no máximo metade da esbeltez do conjunto.`.replace("r_z", "r<sub>z</sub>"));
   av.push("Cargas só nos nós. Ligações entre barras, ruptura na seção líquida e estabilidade do conjunto não são verificadas.");
   return av;
 }
 
 function renderTrelica(r){
   els.moreBtn.hidden = true;
-  const escolha = (k, ops, fixo)=> `<div class="field tre-escolha"><label for="tre_${k}">Perfil: ${GRUPOS_TRELICA[k].toLowerCase()}</label><select id="tre_${k}" data-grupo="${k}"><option value="">Automático (mais leve que passa)</option>${ops.map(o=>
-      `<option value="${o.p.bitola}"${fixo === o.p.bitola ? " selected" : ""}>${o.ok === undefined ? "" : o.ok ? "✓ " : "✗ "}${o.p.bitola} — ${fmt(o.p.massa,1)} kg/m</option>`).join("")}</select></div>`;
+  // dois campos por grupo: o tipo de perfil e, dentro dele, a medida
+  const escolha = (k, ops, fixo, atual)=>{
+    const nome = GRUPOS_TRELICA[k].toLowerCase(), tipo = r.ent.familias[k] || r.ent.familia;
+    return `<div class="tre-escolha"><div class="field"><label for="tip_${k}">Tipo de perfil: ${nome}</label><select id="tip_${k}" data-tipo="${k}">${(k === "bs" || k === "bi" ? TIPOS_BANZO : TIPOS_INTERNA).map(t=>
+        `<option value="${t}"${t === tipo ? " selected" : ""}>${TIPOS_PERFIL[t]}</option>`).join("")}</select></div>
+      <div class="field"><label for="tre_${k}">Medida: ${nome}</label><select id="tre_${k}" data-grupo="${k}"><option value="">Automático${atual ? `: ${atual}` : " (mais leve que passa)"}</option>${ops.map(o=>
+        `<option value="${o.p.bitola}"${fixo === o.p.bitola ? " selected" : ""}>${o.ok === undefined ? "" : o.ok ? "✓ " : "✗ "}${o.p.bitola} — ${fmt(o.p.massa,1)} kg/m</option>`).join("")}</select></div></div>`;
+  };
   if(r.falha){
     currentResults = []; sincronizarSelecao();
     els.resMeta.textContent = "";
     // mantém as listas na tela: a falha pode vir de um perfil escolhido à mão
     const listaDe = k => listaGrupo(r.ent, k).map(p=>({p}));
-    const fixos = Object.keys(r.ent.fixos).filter(k=> r.ent.fixos[k] && listaDe(k).some(o=>o.p.bitola === r.ent.fixos[k]));
+    const grupos = Object.keys(GRUPOS_TRELICA).filter(k=> r.g.barras.some(b=>b.g === k));
     els.cards.innerHTML = `<div class="empty"><h3>Nenhum perfil atende</h3>
       <p>Nenhum item da lista de ${FAMILIAS[familiaGrupo(r.ent, r.falha)].nome} atende para este grupo: ${GRUPOS_TRELICA[r.falha].toLowerCase()}.</p>
-      <ul><li>Aumente a altura da treliça, ou</li><li>Reduza a distância entre travamentos laterais, ou</li><li>Reduza a carga ou use outro tipo de perfil${fixos.length ? ", ou" : "."}</li>${fixos.length ? "<li>Troque o perfil escolhido à mão, abaixo.</li>" : ""}</ul>
-      ${fixos.map(k=>escolha(k, listaDe(k), r.ent.fixos[k])).join("")}</div>`;
+      <ul><li>Aumente a altura da treliça, ou</li><li>Reduza a distância entre travamentos laterais, ou</li><li>Reduza a carga, ou</li><li>Troque o tipo de perfil ou a medida, abaixo.</li></ul>
+      ${grupos.map(k=>escolha(k, listaDe(k), r.ent.fixos[k])).join("")}</div>`;
     return;
   }
   currentResults = [r];
@@ -574,7 +590,7 @@ function renderTrelica(r){
   const grupos = r.grupos.map(k=>{
     const v = r.ver[k], p = v.perfil, c = v.comp, t = v.trac;
     return cartao("", GRUPOS_TRELICA[k], `${p.bitola}${nomePosicao(r.ent, k) ? ` (${nomePosicao(r.ent, k)})` : ""} · ${fmt(p.massa,1)} kg/m`, v.ok, `
-      ${escolha(k, r.opcoes[k], r.fixos[k] ? p.bitola : "")}
+      ${escolha(k, r.opcoes[k], r.fixos[k] ? p.bitola : "", r.fixos[k] ? "" : p.bitola)}
       <div class="profile-fig">${secaoSvgGrupo(r, k)}</div>
       <div class="checks">
         ${c ? `<div class="check"><div class="label">Compressão</div><div class="value">${fmt(c.N*KN_PER_TF,1)} / ${fmt(c.nc.NcRd*KN_PER_TF,1)} kN</div><div class="sub">${fmt(c.u*100,0)}% · barra ${c.b.nome}, combinação ${c.caso.i+1}</div>${pill(c.u<=1)}</div>` : ""}

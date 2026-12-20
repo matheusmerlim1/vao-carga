@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%97%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Vão &amp; Carga</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261220c">
+<link rel="stylesheet" href="css/style.css?v=20261220d">
 
 </head>
 <body>
@@ -28,7 +28,7 @@
         <span id="themeIcon" aria-hidden="true">☀</span> <span id="themeText">Tela clara</span>
       </button>
       <div style="margin-top:8px;">
-        Base: <strong>108 perfis</strong> W/HP, <strong>155 tubos</strong>, 17 U e 38 cantoneiras<br>
+        Base: <strong>108 perfis</strong> W/HP, <strong>155 tubos</strong>, 17 U, 38 cantoneiras e 81 chapas<br>
         Fonte dos W/HP: Tabela de Vãos e Cargas GERDAU, 5ª ed. 2018
       </div>
     </div>
@@ -212,51 +212,58 @@
 
       <div id="trussFields" hidden>
 
-        <div class="field">
-          <label for="treFbs">Banzo superior</label>
-          <select id="treFbs">
-            <option value="" selected>Igual ao tipo de perfil acima</option>
-            <option value="Ud">Perfil U deitado (alma horizontal)</option>
-            <option value="Up">Perfil U em pé (alma vertical)</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="treFbi">Banzo inferior</label>
-          <select id="treFbi">
-            <option value="" selected>Igual ao tipo de perfil acima</option>
-            <option value="Ud">Perfil U deitado (alma horizontal)</option>
-            <option value="Up">Perfil U em pé (alma vertical)</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="treFdi">Diagonais</label>
-          <select id="treFdi">
-            <option value="" selected>Igual ao tipo de perfil acima</option>
-            <option value="L">Cantoneira simples</option>
-            <option value="2L">Cantoneira dupla</option>
-            <option value="U">Perfil U</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="treFmo">Montantes</label>
-          <select id="treFmo">
-            <option value="" selected>Igual ao tipo de perfil acima</option>
-            <option value="L">Cantoneira simples</option>
-            <option value="2L">Cantoneira dupla</option>
-            <option value="U">Perfil U</option>
-          </select>
-        </div>
+        <p class="help">O tipo acima vale para a treliça inteira. Para usar outro em um grupo de barras (U, cantoneira, chapa…), escolha no cartão do grupo, abaixo do desenho.</p>
 
         <div class="field" id="treAcoUField" hidden>
-          <label for="treAcoU">Aço do U e das cantoneiras</label>
+          <label for="treAcoU">Aço do U, da cantoneira e da chapa</label>
           <select id="treAcoU">
             <option value="A36" selected>ASTM A36 (250 MPa)</option>
             <option value="G50">ASTM A572 Gr. 50 (345 MPa)</option>
           </select>
           <div class="help">O U deitado costuma sair mais leve que o U em pé. Laminados, série em polegadas. Confirme a bitola com o fornecedor: U acima de 6 polegadas e aço Gr. 50 costumam ser sob consulta.</div>
+        </div>
+
+        <fieldset>
+          <legend class="group-label">Tipo de carregamento</legend>
+          <div class="load-grid" id="treCargaGrid"></div>
+          <input type="hidden" id="treCarga" value="0">
+          <div class="help" id="treCargaAjuda">Valores por metro de treliça, em kN/m.</div>
+        </fieldset>
+
+        <div id="trePontos"></div>
+
+        <div class="field">
+          <label for="treG">Carga permanente</label>
+          <div class="row">
+            <input type="number" id="treG" min="0" step="0.1" value="2">
+            <span class="unit" data-uni>kN/m</span>
+          </div>
+          <div class="help">Telhas, terças, forro, equipamentos fixos. O peso próprio da treliça é somado automaticamente.</div>
+        </div>
+
+        <div class="field">
+          <label for="treQ">Sobrecarga (variável)</label>
+          <div class="row">
+            <input type="number" id="treQ" min="0" step="0.1" value="4">
+            <span class="unit" data-uni>kN/m</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="treV1">Vento de sucção (para cima)</label>
+          <div class="row">
+            <input type="number" id="treV1" min="0" step="0.1" value="0">
+            <span class="unit" data-uni>kN/m</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="treV2">Vento de pressão (para baixo)</label>
+          <div class="row">
+            <input type="number" id="treV2" min="0" step="0.1" value="0">
+            <span class="unit" data-uni>kN/m</span>
+          </div>
+          <div class="help">Informe as cargas sem majorar. Os coeficientes ficam na tabela de combinações, abaixo do desenho.</div>
         </div>
 
         <div class="field">
@@ -307,53 +314,6 @@
             <option value="18">18</option>
             <option value="20">20</option>
           </select>
-        </div>
-
-        <div class="field">
-          <label for="treCarga">Forma da carga</label>
-          <select id="treCarga">
-            <option value="0" selected>Distribuída (kN/m)</option>
-            <option value="1">1 carga, no meio (kN)</option>
-            <option value="2">2 cargas, nos terços (kN)</option>
-            <option value="3">3 cargas, nos quartos (kN)</option>
-          </select>
-          <div class="help" id="treCargaAjuda">Os valores abaixo são por metro de treliça.</div>
-        </div>
-
-        <div id="trePontos"></div>
-
-        <div class="field">
-          <label for="treG">Carga permanente</label>
-          <div class="row">
-            <input type="number" id="treG" min="0" step="0.1" value="2">
-            <span class="unit" data-uni>kN/m</span>
-          </div>
-          <div class="help">Telhas, terças, forro, equipamentos fixos. O peso próprio da treliça é somado automaticamente.</div>
-        </div>
-
-        <div class="field">
-          <label for="treQ">Sobrecarga (variável)</label>
-          <div class="row">
-            <input type="number" id="treQ" min="0" step="0.1" value="4">
-            <span class="unit" data-uni>kN/m</span>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="treV1">Vento de sucção (para cima)</label>
-          <div class="row">
-            <input type="number" id="treV1" min="0" step="0.1" value="0">
-            <span class="unit" data-uni>kN/m</span>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="treV2">Vento de pressão (para baixo)</label>
-          <div class="row">
-            <input type="number" id="treV2" min="0" step="0.1" value="0">
-            <span class="unit" data-uni>kN/m</span>
-          </div>
-          <div class="help">Informe as cargas sem majorar. Os coeficientes ficam na tabela de combinações, abaixo do desenho.</div>
         </div>
 
         <div class="field">
@@ -464,10 +424,10 @@
 
 <div id="printReport"></div>
 
-<script src="js/tubos.js?v=20261220c"></script>
-<script src="js/abertos.js?v=20261220c"></script>
-<script src="js/trelica.js?v=20261220c"></script>
-<script src="js/script.js?v=20261220c"></script>
+<script src="js/tubos.js?v=20261220d"></script>
+<script src="js/abertos.js?v=20261220d"></script>
+<script src="js/trelica.js?v=20261220d"></script>
+<script src="js/script.js?v=20261220d"></script>
 
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">

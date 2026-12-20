@@ -1,4 +1,4 @@
-/* ================= PERFIS U E CANTONEIRAS =================
+/* ================= PERFIS U, CANTONEIRAS E CHAPAS =================
    Usados nas barras da treliça. U: série em polegadas da NBR 15980 (mesmas seções do canal
    americano ASTM A6). Cantoneiras de abas iguais: propriedades calculadas pela geometria,
    sem os raios de laminação. Na cantoneira dupla as abas ficam afastadas pela chapa de nó.
@@ -54,13 +54,21 @@ function cantoneira(bmm, tmm, dupla){
   const A = 2*A1, Iy = 2*(I1 + A1*(xg + VAO_2L/20)**2);
   return {...base, aberto:"2L", bitola:`2L ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A*0.785, bf:2*bmm+VAO_2L, A, Ix:2*I1, Iy, ry:Math.sqrt(Iy/A), J:2*J1, Cw:0, x0:xg - t/2};
 }
+// chapa (barra chata) em pé no plano da treliça: d = largura, t = espessura
+function chapa(bmm, tmm){
+  const b = bmm/10, t = tmm/10, A = b*t, Ix = t*b**3/12, Iy = b*t**3/12;
+  return {aberto:"Ch", bitola:`CH ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A*0.785, d:bmm, bf:tmm, t:tmm, A, Ix, Iy,
+    rx:b/Math.sqrt(12), ry:t/Math.sqrt(12), J:b*t**3/3*(1-0.63*t/b), Cw:0, x0:0};
+}
+const CHAPAS = [25.4,31.75,38.1,50.8,63.5,76.2,88.9,101.6,127,152.4].flatMap(b=>
+  [4.76,6.35,7.94,9.53,12.7,15.87,19.05,22.22,25.4].filter(t=> t <= b/2).map(t=>chapa(b, t)));
 const PERFIS_U = U_RAW.map(perfilU);
 const CANTONEIRAS = [false, true].map(dupla=> L_RAW.flatMap(([b,ts])=> ts.map(t=>cantoneira(b, t, dupla))));
 
 let acoAberto = "A36";
 function definirAcoAberto(codigo){
   acoAberto = codigo;
-  [...PERFIS_U, ...CANTONEIRAS.flat()].forEach(p=>{ p.fy = ACOS_ABERTO[codigo].fy; p.fu = ACOS_ABERTO[codigo].fu; });
+  [...PERFIS_U, ...CANTONEIRAS.flat(), ...CHAPAS].forEach(p=>{ p.fy = ACOS_ABERTO[codigo].fy; p.fu = ACOS_ABERTO[codigo].fu; });
 }
 definirAcoAberto("A36");
 
@@ -68,9 +76,12 @@ FAMILIAS.U = {nome:"perfis U laminados", fonte:"perfis U da NBR 15980 (série em
 FAMILIAS.L = {nome:"cantoneiras simples", fonte:"cantoneiras calculadas pela geometria, sem os raios de laminação", lista:()=>CANTONEIRAS[0]};
 FAMILIAS["2L"] = {nome:"cantoneiras duplas", fonte:FAMILIAS.L.fonte, lista:()=>CANTONEIRAS[1]};
 
+FAMILIAS.Ch = {nome:"chapas", fonte:"chapas (barras chatas) calculadas pela geometria", lista:()=>CHAPAS};
+
 /* ---------------- compressão ---------------- */
 // Q_s das abas (Anexo F): grupo 3 nas cantoneiras, grupo 4 nas mesas do U; Q_a da alma do U
 function qAberto(p){
+  if(p.aberto === "Ch") return {Qs:1, Qa:1, Q:1};                 // a flambagem por torção já cobre a chapa fina
   const e = Math.sqrt(E/p.fy), u = p.aberto === "U", lam = u ? p.bf/p.tf : p.d/p.t;
   const [l1, l2] = u ? [0.56, 1.03] : [0.45, 0.91];
   const Qs = lam <= l1*e ? 1 : lam <= l2*e ? (u ? 1.415-0.74*lam/e : 1.340-0.76*lam/e) : (u ? 0.69 : 0.53)*E/(p.fy*lam*lam);
@@ -89,6 +100,11 @@ function ncAberto(p, KLx, KLy){
     const l = Math.max(KLx, KLy)/p.rx;
     esb = l <= 80 ? 72+0.75*l : 32+1.25*l;
     Ne = pi2E*p.A/esb**2; eixo = "x₁, paralelo à aba ligada"; det.l = l;
+  } else if(p.aberto === "Ch"){
+    const Nex = pi2E*p.Ix/KLx**2, Ney = pi2E*p.Iy/KLy**2, Nez = G_ACO*p.J/(p.rx**2 + p.ry**2);
+    Ne = Math.min(Nex, Ney, Nez); eixo = Ne === Nez ? "z-z, torção" : Ne === Ney ? "y-y, na espessura" : "x-x";
+    esb = Math.max(KLx/p.rx, KLy/p.ry);
+    Object.assign(det, {Nex, Ney, Nez});
   } else {
     const Nex = pi2E*p.Ix/KLx**2, Ney = pi2E*p.Iy/KLy**2, r02 = p.rx**2 + p.ry**2 + p.x0**2, KLz = Math.max(KLx, KLy);
     const Nez = (pi2E*p.Cw/KLz**2 + G_ACO*p.J)/r02, H = 1 - p.x0**2/r02;
@@ -103,9 +119,10 @@ function ncAberto(p, KLx, KLy){
   const Nn = chi*q.Q*p.A*p.fy;
   return {qs:q, qa:q, Q:q.Q, Ne, eixoGovernante:eixo, esbeltezMax:esb, lambda0, chi, Nn, NcRd:Nn/CAL, det};
 }
-// Tração: escoamento da seção bruta e ruptura com C_t = 0,60, o menor valor aceito pela norma (5.2.5),
-// pois U e cantoneira são ligados só por parte da seção. Ligação soldada, sem furos.
-function ntAberto(p){ return Math.min(p.A*p.fy/1.10, 0.60*p.A*p.fu/1.35); }
+// Tração: escoamento da seção bruta e ruptura com o menor C_t aceito pela norma (5.2.5): 0,60 no U e na
+// cantoneira, ligados só por parte da seção; 0,75 na chapa com solda nos dois lados. Ligação sem furos.
+function ctAberto(p){ return p.aberto === "Ch" ? 0.75 : 0.60; }
+function ntAberto(p){ return Math.min(p.A*p.fy/1.10, ctAberto(p)*p.A*p.fu/1.35); }
 
 function passosNeAberto(p, nc){
   const d = nc.det, n2 = v=>fmt(v,2);
@@ -113,6 +130,10 @@ function passosNeAberto(p, nc){
     f: d.l <= 80 ? "KL/r = 72 + 0,75·L/r_x1   (L/r_x1 ≤ 80)" : "KL/r = 32 + 1,25·L/r_x1   (L/r_x1 > 80)",
     s:`L/r_x1 = ${fmt(d.l,1)}`, r:`KL/r = ${fmt(nc.esbeltezMax,1)}     N_e = π²·E·A/(KL/r)² = ${n2(nc.Ne)} tf`,
     n:"NBR 8800:2008, E.1.4: já considera a excentricidade. Vale para a mesma aba ligada nas duas pontas, com solda ou pelo menos dois parafusos, e sem carga no meio da barra."}];
+  if(d.tipo === "Ch") return [{t:"Cargas críticas da chapa",
+    f:"N_ex = π²·E·I_x/L_x²      N_ey = π²·E·I_y/L_y²      N_ez = G·J/r_0²",
+    s:`I_x = ${n2(p.Ix)} cm⁴     I_y = ${n2(p.Iy)} cm⁴     J = ${n2(p.J)} cm⁴`,
+    r:`N_ex = ${n2(d.Nex)} tf     N_ey = ${n2(d.Ney)} tf     N_ez = ${n2(d.Nez)} tf`, n:"O eixo y é o da espessura, por onde a chapa flamba com mais facilidade."}];
   return [{t:"Carga crítica de torção",
     f:"N_ez = (π²·E·C_w/L_z² + G·J)/r_0²",
     s:`J = ${n2(p.J)} cm⁴     C_w = ${fmt(p.Cw,0)} cm⁶     x_0 = ${n2(p.x0)} cm     r_0 = ${n2(d.r0)} cm`,
@@ -127,7 +148,7 @@ function passosNeAberto(p, nc){
 /* ---------------- desenho da seção ---------------- */
 // giro: "baixo" ou "cima" = U deitado, com a abertura para esse lado
 function buildAbertoSvg(p, giro){
-  const dupla = p.aberto === "2L", u = p.aberto === "U";
+  const dupla = p.aberto === "2L", u = p.aberto === "U", ch = p.aberto === "Ch";
   const lar = giro ? p.d : p.bf, alt = giro ? p.bf : p.d, k = 190/Math.max(lar, alt), L = lar*k, H = alt*k, x0 = 70, y0 = 26;
   const cam = pts=> `<path class="ps-steel" d="M${pts.map(([x,y])=>`${(x0+x*k).toFixed(1)},${(y0+y*k).toFixed(1)}`).join(" L")} Z"/>`;
   let s = "", cx, cy;
@@ -136,6 +157,8 @@ function buildAbertoSvg(p, giro){
     s += cam(giro === "cima" ? base.map(([x,y])=>[y,b-x]) : giro ? base.map(([x,y])=>[y,x]) : base);
     const g = p.xg*10;
     [cx, cy] = giro ? [d/2, giro === "cima" ? b-g : g] : [g, d/2];
+  } else if(ch){
+    s += cam([[0,0],[p.t,0],[p.t,p.d],[0,p.d]]); cx = p.t/2; cy = p.d/2;
   } else {
     const b = p.d, t = p.t, g = p.xg*10, aba = [[0,0],[t,0],[t,b-t],[b,b-t],[b,b],[0,b]];
     if(dupla){ s += cam(aba.map(([x,y])=>[b-x,y])) + cam(aba.map(([x,y])=>[b+VAO_2L+x,y])); cx = b+VAO_2L/2; }
@@ -147,7 +170,7 @@ function buildAbertoSvg(p, giro){
   s += `<text class="ps-axis-label" x="${x0-18}" y="${Y+4}" text-anchor="end">${hor}</text><text class="ps-axis-label" x="${X}" y="${y0-13}" text-anchor="middle">${ver}</text>`;
   const mm = v=> rotuloMm(+v.toFixed(1));
   s += dimV(x0+L+42, y0, y0+H, `${u ? (giro ? "bf" : "d") : "b"} = ${mm(alt)} mm`);
-  s += dimH(y0+H+26, x0, x0+L, u ? `${giro ? "d" : "bf"} = ${mm(lar)} mm` : dupla ? `afastadas ${VAO_2L} mm` : `b = ${mm(lar)} mm`);
+  s += dimH(y0+H+26, x0, x0+L, u ? `${giro ? "d" : "bf"} = ${mm(lar)} mm` : dupla ? `afastadas ${VAO_2L} mm` : ch ? "" : `b = ${mm(lar)} mm`);
   const esp = u ? `tw = ${mm(p.tw)} · tf = ${mm(p.tf)}` : `t = ${rotuloMm(p.t)}`;
   s += `<text class="ps-dim-label" x="${x0+L/2}" y="${y0+H+50}" text-anchor="middle">${esp}</text>`;
   return `<svg viewBox="0 0 ${L+140} ${H+84}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Seção do perfil ${p.bitola}${giro ? ", deitado" : ""}, medidas em mm">${s}</svg>`;
