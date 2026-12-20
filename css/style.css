@@ -510,7 +510,7 @@ footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--border);color
   #printReport .pr-diagram svg, #printReport .profile-fig svg{max-width:100%;height:auto;max-height:230pt;}
   #printReport .profile-fig{justify-content:flex-start;}
   #printReport .pr-secoes{display:flex;flex-wrap:wrap;gap:8pt;}
-  #printReport .pr-secoes figure{margin:0;break-inside:avoid;text-align:center;font-size:9pt;}
+  #printReport .pr-secoes figure{margin:0;width:120pt;break-inside:avoid;text-align:center;font-size:9pt;}
   #printReport .pr-secoes svg{display:block;width:118pt;height:118pt;}
   #printReport .pr-trelica svg{width:100%;max-height:330pt;}
   #printReport .card-min-btn{display:none;}

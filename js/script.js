@@ -1428,7 +1428,11 @@ function renderModeloHtml(model, idx, opts){
   const resumoHtml = !model.resumo ? "" : `<div class="msection"><h4>Resumo da verificação</h4>
     ${mtabela(["Verificação","Solicitante","Resistente / limite","Aproveitamento","Situação"], model.resumo, ["","val","val","val","sit"], `Resumo da verificação — ${model.perfil.bitola}`)}</div>`;
 
+  const detalheHtml = !model.detalhe ? "" : `<div class="msection"><h4>Detalhe da treliça calculada</h4>
+    ${mtabela(["Item","Como foi calculado"], model.detalhe, ["",""], "Detalhe da treliça calculada")}</div>`;
+
   return `
+    ${detalheHtml}
     ${resumoHtml}
     <div class="msection"><h4>A · Variáveis de entrada (informadas)</h4>
       ${mtabela(["Símbolo","Descrição","Valor","Origem"], model.entradas, ["sym","","val","src"], `Variáveis de entrada — ${model.perfil.bitola}`)}</div>
@@ -1787,6 +1791,11 @@ function buildWordParas(model, figuras){
     paras.push(wTituloSecao("Resumo da verificação"));
     paras.push(wTabela([["Verificação","Solicitante","Resistente / limite","Aproveit.","Situação"], ...model.resumo],
       [2100, 2200, 2500, 1000, 1838]));
+  }
+
+  if(model.detalhe){
+    paras.push(wTituloSecao("Detalhe da treliça calculada"));
+    paras.push(wTabela([["Item","Como foi calculado"], ...model.detalhe], [2400, 7238]));
   }
 
   // Figura 1: diagrama de carregamento (viga) ou esquema da coluna
@@ -2331,7 +2340,7 @@ function anguloPedido(){
 /* No modo ângulo, escolhe o número de painéis com a inclinação média mais próxima da pedida. Diz se mudou. */
 function painelPeloAngulo(){
   const alvo = anguloPedido(), num = el => parseFloat(el.value) || 0, antes = els.treN.value;
-  const b = {tipo:els.treTipo.value, L:num(els.treL), H:num(els.treH), hApoio:Math.max(0, num(els.treH0))};
+  const b = {tipo:els.treTipo.value, banzoCarga:els.treBanzo.value, L:num(els.treL), H:num(els.treH), hApoio:Math.max(0, num(els.treH0))};
   if(!alvo || !(b.L > 0) || !(b.H > 0)) return false;
   const dif = [...els.treN.options].map(o=>({v:o.value, d:Math.abs(media(angulosDiagonais(b, Number(o.value))) - alvo)}));
   els.treN.value = dif.reduce((a,c)=> c.d < a.d-1e-9 ? c : a).v;
@@ -2345,7 +2354,7 @@ function mostrarPaineis(r){
   if(r && r.angs.length){
     txt += `${porAngulo ? `Resultado: ${r.g.N} painéis, diagonais` : "Diagonais"} ${textoAngulos(r.angs)}.`;
     const alvo = anguloPedido();
-    if(alvo && !r.ent.editada && Math.abs(media(r.angs)-alvo) >= 0.5) txt += ` ${r.angs.every(a=>Math.abs(a-r.angs[0]) < 0.05) ? "É o ângulo" : "É a média"} mais perto de ${fmt(alvo, alvo%1 ? 1 : 0)}° com número par de painéis, de 4 a 20. Para acertar o ângulo, mude a altura.`;
+    if(alvo && !r.ent.editada && Math.abs(media(r.angs)-alvo) >= 0.5) txt += ` ${r.angs.every(a=>Math.abs(a-r.angs[0]) < 0.05) ? "É o ângulo" : "É a média"} mais perto de ${fmt(alvo, alvo%1 ? 1 : 0)}° com número par de painéis, de 4 a 30. Para acertar o ângulo, mude a altura.`;
     else if(!porAngulo) txt += " O ideal é de 30° a 60°.";
   }
   els.trePaineisInfo.textContent = txt;
@@ -2354,10 +2363,12 @@ function mostrarPaineis(r){
 function lerTrelica(){
   const num = el => parseFloat(el.value) || 0;
   const L = num(els.treL), N = Number(els.treN.value);
-  if(!treLbsTocado) els.treLbs.value = +(L/N).toFixed(2);
+  if(!treLbsTocado) els.treLbs.value = +(L/N*(els.treTipo.value === "warrenk" ? 2 : 1)).toFixed(2);
   if(!treLbiTocado) els.treLbi.value = +(L/2).toFixed(2);
-  const base = {tipo:els.treTipo.value, L, H:num(els.treH), hApoio:Math.max(0, num(els.treH0)), N};
-  return {...base, ...formaTrelica(base, treEdit), editada:!!(treEdit.x || treEdit.h || treEdit.diag),
+  const base = {tipo:els.treTipo.value, banzoCarga:els.treBanzo.value, L, H:num(els.treH), hApoio:Math.max(0, num(els.treH0)), N};
+  const forma = formaTrelica(base, treEdit), existe = nosDosBanzos({...base, ...forma})[base.banzoCarga];
+  trePontos = trePontos.map(i=> noMaisPerto(i, existe, N));          // a carga pontual precisa cair em um nó
+  return {...base, ...forma, editada:!!(treEdit.x || treEdit.h || treEdit.diag),
     cargas:{G:num(els.treG)*TF_PER_KN, Q:num(els.treQ)*TF_PER_KN, V1:-num(els.treV1)*TF_PER_KN, V2:num(els.treV2)*TF_PER_KN},
     extras:treEdit.extras.map(x=>({G:x.G*TF_PER_KN, Q:x.Q*TF_PER_KN})), combos:treCombos,
     banzoCarga:els.treBanzo.value, apoio:els.treApoio.value, lbSup:num(els.treLbs), lbInf:num(els.treLbi), limite:num(els.treFlecha) || null,
@@ -2372,7 +2383,7 @@ function recalcTrelica(){
   els.acoField.hidden = !["bs","bi","di","mo"].some(k=> /^(ret|tq|tr|circ)$/.test(familiaGrupo(ent, k)));
   els.treVaoField.hidden = !Object.values(ent.familias).some(f=> f.startsWith("2L"));
   els.treAcoUField.hidden = !Object.values(ent.familias).some(f=> /^(U|L|2L|Ch)/.test(f));
-  montarPontosTrelica(ent.x);
+  montarPontosTrelica(ent.x, nosDosBanzos(ent)[ent.banzoCarga]);
   if(erro){
     mostrarPaineis(null);
     currentResults = []; sincronizarSelecao();

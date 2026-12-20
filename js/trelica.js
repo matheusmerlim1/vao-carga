@@ -5,7 +5,7 @@
    N > 0 é tração e N < 0 é compressão. Unidades: m, tf, cm². */
 
 const GRUPOS_TRELICA = {bs:"Banzo superior", bi:"Banzo inferior", di:"Diagonais", mo:"Montantes"};
-const TIPOS_TRELICA = {pratt:"Pratt", howe:"Howe", warren:"Warren com montantes"};
+const TIPOS_TRELICA = {pratt:"Pratt", howe:"Howe", warren:"Warren com montantes", warrenk:"Warren em K sem montantes"};
 const ACOES = {PP:"Peso próprio", G:"Permanente", Q:"Sobrecarga", V1:"Vento sucção", V2:"Vento pressão"};
 const GAMA_A1 = 1.10;
 
@@ -35,12 +35,12 @@ function pontosPadrao(n, N){
     return esq ? no : N-no;
   });
 }
-function montarPontosTrelica(x){
+function montarPontosTrelica(x, existe){
   const campos = [...els.trePontos.querySelectorAll("select")], n = Number(els.treCarga.value), N = x.length-1;
   const texto = i => `Nó ${i} (${isFinite(x[i]) ? fmt(x[i],2) : "—"} m)`;
   if(campos.length === n && (!n || campos[0].options.length === N+1))      // só atualiza, para não perder o foco
-    campos.forEach((c,j)=>{ [...c.options].forEach((o,i)=>{ o.text = texto(i); }); c.value = trePontos[j]; });
-  else els.trePontos.innerHTML = trePontos.map((no,j)=>`<div class="field"><label for="trePonto${j}">${n > 1 ? `Posição da carga ${j+1}` : "Posição da carga"}</label><select id="trePonto${j}" data-ponto="${j}">${x.map((_,i)=>`<option value="${i}"${i===no ? " selected" : ""}>${texto(i)}</option>`).join("")}</select></div>`).join("");
+    campos.forEach((c,j)=>{ [...c.options].forEach((o,i)=>{ o.text = texto(i); o.disabled = !existe[i]; }); c.value = trePontos[j]; });
+  else els.trePontos.innerHTML = trePontos.map((no,j)=>`<div class="field"><label for="trePonto${j}">${n > 1 ? `Posição da carga ${j+1}` : "Posição da carga"}</label><select id="trePonto${j}" data-ponto="${j}">${x.map((_,i)=>`<option value="${i}"${i===no ? " selected" : ""}${existe[i] ? "" : " disabled"}>${texto(i)}</option>`).join("")}</select></div>`).join("");
   els.trussFields.querySelectorAll("[data-uni]").forEach(u=>{ u.textContent = n ? "kN" : "kN/m"; });
   els.treCargaAjuda.textContent = n ? `Valores em kN${n > 1 ? ", de cada carga" : ""}. A carga entra sempre em um nó; troque o nó se precisar.`
     : "Valores por metro de treliça, em kN/m.";
@@ -53,12 +53,29 @@ function montarPontosTrelica(x){
 function formaTrelica(b, ed){
   const x = ed.x || Array.from({length:b.N+1}, (_,i)=> +(i*b.L/b.N).toFixed(6));
   const h = ed.h || Array.from({length:b.N+1}, (_,i)=> b.hApoio + (b.H-b.hApoio)*(1-Math.abs(2*i/b.N-1)));
+  // sem montantes as diagonais se alternam; começam de modo a haver nó no meio do banzo carregado, ou na cumeeira
+  if(b.tipo === "warrenk"){
+    const topo = b.banzoCarga !== "inf" || Math.abs(b.H-b.hApoio) > 1e-9;
+    return {x, h, diag:ed.diag || Array.from({length:b.N}, (_,i)=>{
+      const k = i < b.N/2 ? b.N/2-1-i : i-b.N/2;                    // painéis contados a partir do meio
+      return (i < b.N/2) === ((k%2 === 0) === topo) ? "sobe" : "desce";
+    })};
+  }
   const diag = ed.diag || Array.from({length:b.N}, (_,i)=>{
     const esq = i < b.N/2, k = esq ? i : b.N-1-i;                 // a metade direita é espelhada
     const desce = b.tipo === "pratt" || (b.tipo === "warren" && k%2 === 1);
     return desce === esq ? "desce" : "sobe";
   });
   return {x, h, diag};
+}
+/* Quais posições têm nó em cada banzo. Com montantes, todas; sem, só onde chega diagonal, e as pontas. */
+function nosDosBanzos(e){
+  const tem = (a, b)=> e.x.map((_,i)=> e.tipo !== "warrenk" || i === 0 || i === e.N || e.diag[i-1] === a || e.diag[i] === b);
+  return {sup:tem("sobe","desce"), inf:tem("desce","sobe")};
+}
+function noMaisPerto(i, existe, N){
+  for(let d=0; d<=N; d++){ const s = i < N/2 ? d : -d; if(existe[i+s]) return i+s; if(existe[i-s]) return i-s; }     // no empate, vai para o meio
+  return i;
 }
 const media = v => v.reduce((s,x)=>s+x, 0)/v.length;
 /* inclinação de cada diagonal com a horizontal, em graus, na treliça sem edição */
@@ -79,15 +96,18 @@ function validarTrelica(e){
     const ponta = i === 0 || i === e.N;
     if(e.h[i] < 0.1 && !(ponta && Math.abs(e.h[i]) < 1e-9)) return ponta ? `A altura no apoio (nó ${i}) pode ser 0 ou a partir de 0,10 m.` : `A altura no nó ${i} precisa ser de pelo menos 0,10 m.`;
   }
+  const existe = nosDosBanzos(e)[e.banzoCarga], solto = e.extras.findIndex((x,i)=> i <= e.N && x && (x.G || x.Q) && !existe[i]);
+  if(solto >= 0) return `Há carga extra no nó ${solto}, mas sem montantes o banzo carregado não tem nó ali. Passe a carga para o nó ${solto-1} ou ${solto+1}.`;
   if(!e.combos.some(c=>c.tipo === "ELU")) return "Inclua pelo menos uma combinação do tipo resistência (ELU).";
   return null;
 }
 
 /* ---------------- geometria e equilíbrio ---------------- */
 function geometriaTrelica(e){
-  const {N, x, h, diag} = e, nos = [], barras = [], inf = [], sup = [];
-  for(let i=0;i<=N;i++){ inf.push(nos.length); nos.push({x:x[i], y:0}); }
+  const {N, x, h, diag} = e, nos = [], barras = [], inf = [], sup = [], existe = nosDosBanzos(e);      // null = sem nó ali
+  for(let i=0;i<=N;i++){ if(!existe.inf[i]){ inf.push(null); continue; } inf.push(nos.length); nos.push({x:x[i], y:0}); }
   for(let i=0;i<=N;i++){
+    if(!existe.sup[i]){ sup.push(null); continue; }
     if(h[i] < 1e-9) sup.push(inf[i]);                              // ponta da treliça triangular
     else { sup.push(nos.length); nos.push({x:x[i], y:h[i]}); }
   }
@@ -95,13 +115,12 @@ function geometriaTrelica(e){
     const dx = nos[j].x-nos[i].x, dy = nos[j].y-nos[i].y;
     barras.push({g, i, j, L:Math.hypot(dx,dy), dx, dy});
   };
-  for(let i=0;i<N;i++) barra("bs", sup[i], sup[i+1]);
-  for(let i=0;i<N;i++) barra("bi", inf[i], inf[i+1]);
+  [["bs",sup],["bi",inf]].forEach(([g,v])=>{ const r = v.filter(no=>no !== null); r.slice(1).forEach((no,i)=> barra(g, r[i], no)); });
   for(let i=0;i<N;i++){
     if(sup[i] === inf[i] || sup[i+1] === inf[i+1]) continue;
     if(diag[i] === "desce") barra("di", sup[i], inf[i+1]); else barra("di", inf[i], sup[i+1]);
   }
-  for(let i=0;i<=N;i++) if(sup[i] !== inf[i]) barra("mo", inf[i], sup[i]);
+  for(let i=0;i<=N;i++) if(sup[i] !== null && inf[i] !== null && sup[i] !== inf[i]) barra("mo", inf[i], sup[i]);
   const cont = {};
   barras.forEach(b=>{ cont[b.g] = (cont[b.g]||0)+1; b.nome = {bs:"S",bi:"I",di:"D",mo:"M"}[b.g] + cont[b.g]; });
   return {N, L:x[N], nos, barras, inf, sup};
@@ -184,6 +203,7 @@ function nomePosicao(ent, k){ return {Ud:"U deitado", Up:"U em pé"}[(ent.famili
 
 /* ---------------- cálculo ---------------- */
 function calcularTrelica(ent){
+  GRUPOS_TRELICA.mo = ent.tipo === "warrenk" ? "Montantes das pontas" : "Montantes";
   const g = geometriaTrelica(ent), infl = influenciaTrelica(g), nNos = g.nos.length, N = g.N;
   const banzo = ent.banzoCarga === "inf" ? g.inf : g.sup;
   const grupos = Object.keys(GRUPOS_TRELICA).filter(k=> g.barras.some(b=>b.g===k));
@@ -194,8 +214,9 @@ function calcularTrelica(ent){
   const nodais = {};
   Object.keys(ent.cargas).forEach(a=>{
     const v = nodais[a] = new Array(nNos).fill(0);
-    banzo.forEach((no,i)=>{
-      const faixa = ((i > 0 ? ent.x[i]-ent.x[i-1] : 0) + (i < N ? ent.x[i+1]-ent.x[i] : 0))/2;
+    const pos = banzo.map((_,i)=>i).filter(i=>banzo[i] !== null);      // posições com nó
+    pos.forEach((i,q)=>{
+      const no = banzo[i], faixa = ((q > 0 ? ent.x[i]-ent.x[pos[q-1]] : 0) + (q < pos.length-1 ? ent.x[pos[q+1]]-ent.x[i] : 0))/2;
       const vezes = ent.pontos ? ent.pontos.filter(p=>p===i).length : faixa;
       v[no] += ent.cargas[a]*vezes + ((ent.extras[i] && ent.extras[i][a]) || 0);
     });
@@ -266,7 +287,8 @@ function calcularTrelica(ent){
   // maior flecha entre os nós do banzo inferior
   const flechaCaso = (sec, caso)=>{
     let pior = {cm:0, no:0};
-    g.inf.forEach((no,i)=>{
+    g.inf.forEach((inf,i)=>{
+      const no = inf === null ? g.sup[i] : inf;
       const d = g.barras.reduce((s,b,j)=> s + caso.N[j]*infl[j][no]*b.L*100/(E*sec[b.g].A), 0);
       if(Math.abs(d) > Math.abs(pior.cm)+1e-9) pior = {cm:d, no:i};
     });
@@ -332,7 +354,7 @@ function calcularTrelica(ent){
   const simetrica = es.casos.every(c=> Math.abs(c.RA-c.RB) < 1e-9*(1+Math.abs(c.RA))) &&
     ent.x.every((x,i)=> Math.abs(x + ent.x[N-i] - g.L) < 1e-6 && Math.abs(ent.h[i]-ent.h[N-i]) < 1e-6) &&
     ent.diag.every((d,i)=> d !== ent.diag[N-1-i]) &&
-    banzo.every((no,i)=> Object.keys(nodais).every(a=> Math.abs(nodais[a][no]-nodais[a][banzo[N-i]]) < 1e-9));
+    banzo.every((no,i)=> no === null || Object.keys(nodais).every(a=> Math.abs(nodais[a][no]-nodais[a][banzo[N-i]]) < 1e-9));
   // maiores forças horizontais nas soldas das pontas, de cálculo
   let solda = null;
   es.elu.filter(c=>c.pontas).forEach(c=> c.pontas.forEach((p,j)=> [["Hs","banzo superior"],["Hi","banzo inferior"]].forEach(([h,nome])=>{
@@ -359,7 +381,7 @@ function buildTrelicaSvg(r, iCaso){
   const base = 112+altura, px = no=> X0 + g.nos[no].x*sx, py = no=> base - g.nos[no].y*sy;
   let s = `<text class="dg-label muted" x="${X0-30}" y="16" font-size="12.5">${xmlEscape(`${iCaso+1}. ${caso.c.nome}`)}</text>`;
   s += `<text class="dg-label muted" x="${X0+larg+30}" y="16" text-anchor="end" font-size="12.5">${caso.c.tipo === "ELU" ? "valores de cálculo" : "valores de serviço"}</text>`;
-  const cotas = cotasDaTrelica(r, {X0, X1:X0+larg, base, px, py, yR:base+(porBaixo ? 64 : 42)});
+  const cotas = cotasDaTrelica(r, {X0, X1:X0+larg, base, sy, yR:base+(porBaixo ? 64 : 42)});
   s += cotas.svg;
   g.barras.forEach((b,i)=>{
     const n = Ns ? Ns[i] : 0, zero = Math.abs(n) < 1e-4;
@@ -367,13 +389,15 @@ function buildTrelicaSvg(r, iCaso){
     s += `<line class="${cl}" x1="${px(b.i)}" y1="${py(b.i)}" x2="${px(b.j)}" y2="${py(b.j)}" stroke-width="${b.g==="bs"||b.g==="bi" ? 3.4 : 2.2}"${zero ? ' stroke-dasharray="4,3"' : ""}/>`;
   });
   // cargas nos nós sem o peso próprio das barras
-  (porBaixo ? g.inf : g.sup).forEach(no=>{
+  const raio = Math.min(9, painelMin*sx/2-0.5);
+  (porBaixo ? g.inf : g.sup).forEach((no,i)=>{
+    if(no === null) return;
     const P = caso.P[no] - caso.c.PP*es.pp[no];
     if(Math.abs(P) < 1e-6) return;
-    const x = px(no), y1 = porBaixo ? py(no)+11 : py(no)-32, y2 = porBaixo ? py(no)+32 : py(no)-6;
+    const x = px(no), y1 = porBaixo ? py(no)+11 : py(no)-32, y2 = porBaixo ? py(no)+32 : py(no)-(g.inf[i] === null ? raio+2 : 6);
     const yp = P > 0 ? y2 : y1, d = P > 0 ? -7 : 7;
     s += `<line class="dg-load" x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke-width="1.8"/><path class="dg-load" d="M${x-3.5},${yp+d} L${x},${yp} L${x+3.5},${yp+d} Z"/>`;
-    if(comRotulo) s += `<text class="dg-label dg-halo accent" x="${x}" y="${porBaixo ? y2+13 : y1-4}" text-anchor="middle" font-size="11.5">${fmt(Math.abs(P)*KN_PER_TF,1)}</text>`;
+    if(comRotulo || ent.pontos) s += `<text class="dg-label dg-halo accent" x="${x}" y="${porBaixo ? y2+13 : y1-4}" text-anchor="middle" font-size="11.5">${fmt(Math.abs(P)*KN_PER_TF,1)}</text>`;
   });
   g.nos.forEach((_,no)=>{ s += `<circle class="dg-support" cx="${px(no)}" cy="${py(no)}" r="3" stroke-width="1.2"/>`; });
   // treliça e cargas simétricas: basta rotular a metade esquerda
@@ -386,7 +410,7 @@ function buildTrelicaSvg(r, iCaso){
     s += `<text class="dg-label dg-halo ${kn > 0.05 ? "accent" : kn < -0.05 ? "oxide" : "muted"}" x="${x}" y="${y}" text-anchor="middle" font-size="11.5">${txt}</text>`;
   });
   // número do nó, o mesmo da tabela de edição
-  g.inf.forEach((no,i)=>{ s += `<circle class="dg-support" cx="${px(no)}" cy="${base}" r="9" stroke-width="1.2"/><text class="dg-label ink" x="${px(no)}" y="${base+4}" text-anchor="middle" font-size="11.5">${i}</text>`; });
+  g.inf.forEach((inf,i)=>{ const no = inf === null ? g.sup[i] : inf; s += `<circle class="dg-support" cx="${px(no)}" cy="${py(no)}" r="${raio}" stroke-width="1.2"/><text class="dg-label ink" x="${px(no)}" y="${py(no)+4}" text-anchor="middle" font-size="11.5">${i}</text>`; });
   const yr = base + (porBaixo ? 64 : 42);
   [[0, caso.RA], [g.N, caso.RB]].forEach(([i, R])=>{
     const x = px(g.inf[i]);
@@ -416,7 +440,7 @@ function buildTrelicaSvg(r, iCaso){
 
 /* Cotas com as medidas digitadas: vão e painéis embaixo, altura no apoio à esquerda, altura no meio à direita;
    travamento lateral do banzo superior em cima e do inferior embaixo, contado a partir do apoio esquerdo. */
-function cotasDaTrelica(r, {X0, X1, base, px, py, yR}){
+function cotasDaTrelica(r, {X0, X1, base, sy, yR}){
   const {g, ent} = r, N = g.N, m = v=> `${fmt(v, Math.abs(v*100-Math.round(v*100)) > 1e-6 ? 3 : 2)} m`;
   const iMax = ent.h.indexOf(Math.max(...ent.h)), iMeio = ent.x.findIndex(x=>Math.abs(x-g.L/2) < 1e-6);
   const noMeio = iMeio >= 0 && (!ent.editada || ent.h[iMeio] >= ent.h[iMax]-1e-9), iC = noMeio ? iMeio : iMax;
@@ -424,7 +448,7 @@ function cotasDaTrelica(r, {X0, X1, base, px, py, yR}){
   let svg = "";
   const traco = (x1,y1,x2,y2,tr)=>{ svg += `<line class="dg-dim" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="1"${tr ? ' stroke-dasharray="2,4"' : ""}/>`; };
   const vertical = (i, x, nome, dir)=>{
-    const topo = py(g.sup[i]), xIni = px(g.sup[i]), alt = base-topo, xt = dir > 0 ? x+14 : x-6;
+    const topo = base - ent.h[i]*sy, xIni = X0 + ent.x[i]/g.L*(X1-X0), alt = base-topo, xt = dir > 0 ? x+14 : x-6;
     if(alt > 0.5){
       traco(paralela && dir > 0 ? X1+6 : xIni+dir*6, topo, x+dir*4, topo, true);
       traco(x, topo, x, base); traco(x-4, topo+4, x+4, topo-4); traco(x-4, base+4, x+4, base-4);
@@ -512,6 +536,8 @@ function ligarEditorTrelica(){
         treEdit.extras[i][k] = num || 0;
       } else {
         treEdit[k] = [...lerTrelica()[k]];
+        // sem montantes as diagonais precisam se alternar: trocar uma troca todas
+        if(k === "diag" && els.treTipo.value === "warrenk") treEdit.diag = treEdit.diag.map((_,j)=> (j-i)%2 === 0 ? t.value : t.value === "sobe" ? "desce" : "sobe");
         treEdit[k][i] = k === "diag" ? t.value : num;                 // em branco vira NaN e é apontado ao usuário
       }
     } else if(t.dataset.co){
@@ -519,6 +545,10 @@ function ligarEditorTrelica(){
       treCombos[i][k] = k === "nome" || k === "tipo" ? t.value : num || 0;
     } else return;
     recalc();
+    if(t.dataset.ed === "diag" && els.treTipo.value === "warrenk"){
+      montarEditorTrelica();
+      els.treEditor.querySelector(`[data-ed="diag"][data-i="${i}"]`).focus({preventScroll:true});
+    }
   };
   els.treEditor.addEventListener("input", ler);
   els.treEditor.addEventListener("click", ev=>{
@@ -544,6 +574,39 @@ function descreveCarga(ent){
 }
 function textoSolda(r, f){
   return [["puxa","puxa até"],["empurra","empurra até"]].filter(([k])=> Math.abs(r.solda[k].H) > 1e-6).map(([k,t])=> `${t} ${f(Math.abs(r.solda[k].H), r.solda[k])}`);
+}
+/* O que é preciso saber para montar a treliça calculada: vai no começo do PDF, do Word e do memorial. */
+function detalheTrelica(r){
+  const {ent, g} = r, N = g.N, mm = v=> `${fmt(v*1000,0)} mm`, mesmos = v => Math.max(...v)-Math.min(...v) < 5e-4;
+  const faixa = v => mesmos(v) ? mm(v[0]) : `${mm(Math.min(...v))} a ${mm(Math.max(...v))}`;
+  const paineis = ent.x.slice(1).map((x,i)=>x-ent.x[i]), dist = k =>{
+    const v = g.barras.filter(b=>b.g===k).map(b=>Math.abs(b.dx)), meio = v.slice(1,-1);
+    return !mesmos(v) && meio.length && mesmos(meio) && mesmos([v[0], v[v.length-1]]) ? `${mm(meio[0])} (${mm(v[0])} nas pontas)` : faixa(v);
+  };
+  const comp = k =>{ const v = g.barras.filter(b=>b.g===k).map(b=>b.L); return `${v.length} ${v.length > 1 ? "peças" : "peça"} de ${faixa(v)}, de nó a nó`; };
+  const abre = {baixo:"deitado, abertura para baixo", cima:"deitado, abertura para cima"};
+  const perfil = k =>{
+    const p = r.sec[k];
+    if(p.aberto === "2L") return `2 cantoneiras L ${p.bitola.replace(/^2L( em U)? /, "")} (${p.pol}), ${p.emU ? "formando U" : "costas com costas"}, afastadas ${fmt(vao2L,0)} mm`;
+    const pos = p.aberto !== "U" ? "" : abre[giroU(ent, k)] || "em pé";
+    return `${p.aberto === "L" ? "1 cantoneira " : ""}${nomeCompleto(p)}${pos ? `, ${pos}` : ""}`;
+  };
+  const semMo = ent.tipo === "warrenk";
+  return [
+    ["Tipo", `${TIPOS_TRELICA[ent.tipo]}${ent.editada ? " (editada)" : ""}`],
+    ["Vão", mm(g.L)],
+    ["Altura", mesmos(ent.h) ? `${mm(ent.h[0])}, constante, entre os eixos dos banzos` : `${mm(ent.h[0])} e ${mm(ent.h[N])} nas pontas, ${mm(Math.max(...ent.h))} no ponto mais alto, entre os eixos dos banzos`],
+    ["Painel", `${N} painéis de ${faixa(paineis)} (distância horizontal de cada diagonal)`],
+    ["Nós dos banzos", `superior: a cada ${dist("bs")}; inferior: a cada ${dist("bi")}`],
+    ...(r.sec.di ? [["Ângulo das diagonais", `${textoAngulos(r.angs).replace(/^a /, "")} com a horizontal`]] : []),
+    ["Banzo superior", perfil("bs")],
+    ["Banzo inferior", perfil("bi")],
+    ["Reforço nos banzos", "nenhum: cada banzo é só o perfil acima, sem cantoneira soldada em cima"],
+    ...(r.sec.di ? [["Diagonais", `${perfil("di")}; ${comp("di")}`]] : []),
+    ["Montantes", !r.sec.mo ? "nenhum" : `${semMo ? "só nas duas pontas: " : ""}${perfil("mo")}; ${comp("mo")}`],
+    ["Apoio das pontas", APOIOS_TRELICA[ent.apoio]],
+    ["Travamento lateral", `banzo superior a cada ${mm(ent.lbSup)}, banzo inferior a cada ${mm(ent.lbInf)}`],
+  ];
 }
 function modeloTrelica(r){
   const {ent, g, es, ver} = r, kn = (v,d=2)=> `${fmtNeg(v*KN_PER_TF,d)} kN`, sit = ok=> ok ? "ATENDE" : "NÃO ATENDE";
@@ -675,7 +738,7 @@ function modeloTrelica(r){
     modo:"trelica", titulo:`Memorial de cálculo — treliça plana ${ent.apoio === "livre" ? "biapoiada" : "soldada nas duas pontas"}`, perfil:r.perfil, rotuloPerfil:"Estrutura",
     tituloProps:"Perfis de cada grupo de barras", fonte:[...new Set(usados.map(f=>FAMILIAS[f].fonte))].join("; "),
     subtitulo:`NBR 8800:2008 · L = ${fmt(g.L,2)} m · ${g.N} painéis · ${ent.combos.length} combinações · ${usados.map(f=>FAMILIAS[f].nome).join(", ")}`,
-    entradas, constantes, props, resumo, secoes, saidas, tabelas, ok:r.ok,
+    detalhe:detalheTrelica(r), entradas, constantes, props, resumo, secoes, saidas, tabelas, ok:r.ok,
     conclusao: r.ok ? "A treliça atende às verificações feitas para os dados informados. Ligações, ruptura na seção líquida e estabilidade do conjunto devem ser verificadas à parte."
       : "A treliça NÃO atende a todas as verificações para os dados informados.",
     legendaDiagrama:"Treliça — cargas nos nós, reações e esforço normal em cada barra (kN), na combinação indicada no desenho",
