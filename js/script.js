@@ -479,7 +479,7 @@ const els = {
   trussFields: document.getElementById("trussFields"), treEditor: document.getElementById("treEditor"),
   treVer: document.getElementById("treVer"), treVerField: document.getElementById("treVerField"),
   familia: document.getElementById("familia"), aco: document.getElementById("aco"), perfilTeste: document.getElementById("perfilTeste"), testeField: document.getElementById("testeField"), testeRes: document.getElementById("testeRes"), acoField: document.getElementById("acoField"),
-  ...Object.fromEntries(["treAcoU","treAcoUField","treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
+  ...Object.fromEntries(["treAcoU","treAcoUField","treVao","treVaoField","treTipo","treL","treH","treH0","treN","treBanzo","treCarga","treCargaAjuda","trePontos","treG","treQ","treV1","treV2","treLbs","treLbi","treFlecha"].map(id=>[id, document.getElementById(id)])),
   perfilSelect: document.getElementById("perfilSelect"),
   reportStatus: document.getElementById("reportStatus"),
   reportBar: document.getElementById("reportBar"),
@@ -2298,6 +2298,7 @@ els.trussFields.addEventListener("input", ev=>{
   // mudar a base refaz só a parte editada que depende dela
   const id = ev.target.id;
   if(id === "treN") treEdit = novaEdicao();
+  if(id === "treVao") definirVao2L(parseFloat(els.treVao.value));
   if(id === "treAcoU") definirAcoAberto(els.treAcoU.value);
   if(ev.target.name === "treForma") els.treCarga.value = ev.target.value;
   if(id === "treN" || ev.target.name === "treForma") trePontos = pontosPadrao(Number(els.treCarga.value), Number(els.treN.value));
@@ -2341,6 +2342,7 @@ function recalcTrelica(){
   currentMode = "trelica";
   const ent = lerTrelica(), erro = validarTrelica(ent);
   els.acoField.hidden = !["bs","bi","di","mo"].some(k=> /^(ret|tq|tr|circ)$/.test(familiaGrupo(ent, k)));
+  els.treVaoField.hidden = !Object.values(ent.familias).some(f=> f.startsWith("2L"));
   els.treAcoUField.hidden = !Object.values(ent.familias).some(f=> /^(U|L|2L|Ch)/.test(f));
   montarPontosTrelica(ent.x);
   if(erro){

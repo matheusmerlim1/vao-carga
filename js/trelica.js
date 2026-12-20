@@ -125,14 +125,14 @@ const somaProd = (u, v)=> u.reduce((s,x,i)=> s + x*v[i], 0);
 
 // tipo de perfil de cada grupo: o da treliça ou o escolhido para o grupo ("Ud" = U deitado, "Up" = U em pé)
 const TIPOS_PERFIL = {ret:"Tubo quadrado ou retangular", tq:"Tubo quadrado", tr:"Tubo retangular", circ:"Tubo circular", w:"W / HP laminado",
-  Ud:"Perfil U deitado (alma horizontal)", Up:"Perfil U em pé (alma vertical)", U:"Perfil U", L:"Cantoneira simples", "2L":"Cantoneira dupla", Ch:"Chapa (barra chata)"};
+  Ud:"Perfil U deitado (alma horizontal)", Up:"Perfil U em pé (alma vertical)", U:"Perfil U", L:"Cantoneira simples", "2L":"Cantoneira dupla, costas com costas", "2LU":"Cantoneira dupla, formando U", Ch:"Chapa (barra chata)"};
 // a regra da cantoneira simples (E.1.4) é para barra ligada nas pontas: não vale para banzo contínuo
-const TIPOS_BANZO = ["tq","tr","ret","circ","w","Ud","Up","2L","Ch"], TIPOS_INTERNA = ["tq","tr","ret","circ","w","U","L","2L","Ch"];
+const TIPOS_BANZO = ["tq","tr","ret","circ","w","Ud","Up","2L","2LU","Ch"], TIPOS_INTERNA = ["tq","tr","ret","circ","w","U","L","2L","2LU","Ch"];
 let treFamilias = {bs:"", bi:"", di:"", mo:""};                    // "" = o tipo de perfil do painel
 function familiaGrupo(ent, k){ const c = (ent.familias || {})[k]; return !c ? ent.familia : c[0] === "U" ? "U" : c; }
 function listaGrupo(ent, k){ return [...FAMILIAS[familiaGrupo(ent, k)].lista()].sort((x,y)=> x.massa-y.massa); }
 function giroU(ent, k){ return (ent.familias || {})[k] === "Ud" ? (k === "bs" ? "baixo" : "cima") : ""; }
-function secaoSvgGrupo(r, k){ return buildProfileSvg(r.sec[k], giroU(r.ent, k)); }
+function secaoSvgGrupo(r, k){ return buildProfileSvg(r.sec[k], giroU(r.ent, k) || (r.sec[k].emU && k === "bs" ? "vira" : "")); }
 function nomePosicao(ent, k){ return {Ud:"U deitado", Up:"U em pé"}[(ent.familias || {})[k]] || ""; }
 
 /* ---------------- cálculo ---------------- */
@@ -222,9 +222,9 @@ function calcularTrelica(ent){
   grupos.forEach(k=>{ const f = listas[k].find(p=>p.bitola === ent.fixos[k]); if(f) fixos[k] = f; });
   const areaMin = {bs:0, bi:0}, largMin = {bs:0, bi:0}, areaMax = k => Math.max(...listas[k].map(p=>p.A));
   // largura da barra interna e espaço no banzo. U e cantoneira entram por chapa de nó e não disputam largura;
-  // no U deitado a barra entra entre as abas; no U em pé ela encosta na face da alma
+  // no U deitado e nas cantoneiras em U a barra entra entre as abas; no U em pé ela encosta na face da alma
   const largInt = p => p.aberto ? 0 : p.bf;
-  const vaga = (k, p)=> !p.aberto ? p.bf : giroU(ent, k) ? p.d-2*p.tf : Infinity;
+  const vaga = (k, p)=> !p.aberto ? p.bf : giroU(ent, k) ? p.d-2*p.tf : p.emU ? p.bf-2*p.t : Infinity;
   const largMax = sec => Math.min(vaga("bs", sec.bs), vaga("bi", sec.bi));
   const limCm = ent.limite ? g.L*100/ent.limite : null;
   let sec = {...fixos}, falta = null, es, semFlecha = false;
@@ -438,6 +438,7 @@ function modeloTrelica(r){
     ["—", "Banzo que recebe a carga", ent.banzoCarga === "inf" ? "inferior" : "superior", "selecionado pelo usuário"],
     ["L_b,s", "Travamento lateral do banzo superior", `${fmt(ent.lbSup,2)} m`, info],
     ["L_b,i", "Travamento lateral do banzo inferior", `${fmt(ent.lbInf,2)} m`, info],
+    ...(perfis.some(p=>p.aberto === "2L") ? [["—", "Afastamento das cantoneiras duplas", `${fmt(vao2L,0)} mm`, info]] : []),
     ["δ_lim", "Limite de deslocamento", ent.limite ? `L/${ent.limite}` : "não verificado", "escolhido pelo usuário"],
   ];
   const constantes = [
@@ -563,7 +564,10 @@ function avisosTrelica(r){
   if(int.some(k=>ab(k) === "U")) av.push("Diagonal ou montante em U: a conta supõe a carga no centro do perfil, com as duas abas ligadas. Se ligar só pela alma, verifique o momento à parte.");
   if(int.some(k=>ab(k) === "L")) av.push("Cantoneira simples: ligue a mesma aba nas duas pontas, com solda ou pelo menos dois parafusos.");
   if(["bs","bi"].some(k=>ab(k) === "Ch")) av.push("Banzo em chapa: diagonais soldadas na face ficam fora do centro da chapa. Esse momento não está na conta.");
-  if(r.grupos.some(k=>ab(k) === "2L")) av.push(`Cantoneira dupla: afastada ${VAO_2L} mm pela chapa de nó e presa por espaçadores ao longo da barra. Entre espaçadores, L/r_z de cada cantoneira deve ser no máximo metade da esbeltez do conjunto.`.replace("r_z", "r<sub>z</sub>"));
+  const duplas = r.grupos.filter(k=>ab(k) === "2L"), emU = duplas.filter(k=>r.sec[k].emU);
+  const presas = " Entre duas dessas peças, L/r<sub>z</sub> de cada cantoneira deve ser no máximo metade da esbeltez do conjunto.";
+  if(duplas.length > emU.length) av.push(`Cantoneira dupla costas com costas: afastada ${fmt(vao2L,0)} mm (a espessura da chapa de nó) e presa por espaçadores ao longo da barra.${presas}`);
+  if(emU.length) av.push(`Cantoneiras formando U: só trabalham juntas se forem unidas por travessas soldadas ao longo da barra.${presas}`);
   av.push("Cargas só nos nós. Ligações entre barras, ruptura na seção líquida e estabilidade do conjunto não são verificadas.");
   return av;
 }

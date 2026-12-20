@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8F%97%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Vão &amp; Carga</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261220e">
+<link rel="stylesheet" href="css/style.css?v=20261220f">
 
 </head>
 <body>
@@ -223,6 +223,15 @@
           <div class="help">O U deitado costuma sair mais leve que o U em pé. Laminados, série em polegadas. Confirme a bitola com o fornecedor: U acima de 6 polegadas e aço Gr. 50 costumam ser sob consulta.</div>
         </div>
 
+        <div class="field" id="treVaoField" hidden>
+          <label for="treVao">Afastamento das cantoneiras duplas</label>
+          <div class="row">
+            <input type="number" id="treVao" min="0" max="200" step="1" value="8">
+            <span class="unit">mm</span>
+          </div>
+          <div class="help">Vão entre as duas cantoneiras, de 0 a 200 mm. Costas com costas, é a espessura da chapa de nó. Formando U, é a folga entre as abas de baixo.</div>
+        </div>
+
         <fieldset>
           <legend class="group-label">Tipo de carregamento</legend>
           <div class="load-grid" id="treCargaGrid"></div>
@@ -424,10 +433,10 @@
 
 <div id="printReport"></div>
 
-<script src="js/tubos.js?v=20261220e"></script>
-<script src="js/abertos.js?v=20261220e"></script>
-<script src="js/trelica.js?v=20261220e"></script>
-<script src="js/script.js?v=20261220e"></script>
+<script src="js/tubos.js?v=20261220f"></script>
+<script src="js/abertos.js?v=20261220f"></script>
+<script src="js/trelica.js?v=20261220f"></script>
+<script src="js/script.js?v=20261220f"></script>
 
 <!-- === Botao de volta ao portfolio - cole antes de </body> === -->
 <nav aria-label="Portf&oacute;lio">

@@ -30,7 +30,7 @@ const L_RAW = [
   [50.8,[3.17,4.76,6.35,7.94,9.53]], [63.5,[4.76,6.35,7.94,9.53]], [76.2,[4.76,6.35,7.94,9.53,12.7]],
   [88.9,[6.35,7.94,9.53]], [101.6,[6.35,7.94,9.53,12.7]], [127,[7.94,9.53,12.7,15.87]], [152.4,[9.53,12.7,15.87]],
 ];
-const VAO_2L = 8;                          // afastamento das cantoneiras duplas (chapa de nó), mm
+let vao2L = 8;                             // afastamento das cantoneiras duplas, mm (editável na tela)
 const G_ACO = 770;                         // tf/cm²
 const ACOS_ABERTO = {
   A36:{nome:"ASTM A36 (MR 250)", fy:2.50, fu:4.00},
@@ -44,6 +44,7 @@ function perfilU([lb, A, d, tw, bf, tf, Ix, Wx, rx, Zx, Iy, Wy, ry, xg, Cw]){
     d:d*25.4, bf:bf*25.4, tw:tw*25.4, tf:tf*25.4, A:A*c**2, Ix:Ix*c**4, Wx:Wx*c**3, rx:rx*c, Zx:Zx*c**3,
     Iy:Iy*c**4, Wy:Wy*c**3, ry:ry*c, xg:xg*c, Cw:Cw*c**6, J:(2*bf*tf**3 + (d-tf)*tw**3)/3*c**4, x0:e + xg*c - W/2};
 }
+// dupla: false = simples, "T" = costas com costas, "U" = abas verticais por fora e horizontais para dentro
 function cantoneira(bmm, tmm, dupla){
   const b = bmm/10, t = tmm/10, A1 = t*(2*b-t), xg = (b*b + b*t - t*t)/(2*(2*b-t));
   const I1 = (t*b**3 + (b-t)*t**3)/3 - A1*xg*xg;
@@ -51,8 +52,12 @@ function cantoneira(bmm, tmm, dupla){
   const J1 = (2*b-t)*t**3/3, r1 = Math.sqrt(I1/A1), rz = Math.sqrt((I1-Math.abs(Ixy))/A1);
   const base = {d:bmm, t:tmm, xg, rz, rx:r1};
   if(!dupla) return {...base, aberto:"L", bitola:`L ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A1*0.785, bf:bmm, A:A1, Ix:I1, Iy:I1, ry:r1, J:J1};
-  const A = 2*A1, Iy = 2*(I1 + A1*(xg + VAO_2L/20)**2);
-  return {...base, aberto:"2L", bitola:`2L ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A*0.785, bf:2*bmm+VAO_2L, A, Ix:2*I1, Iy, ry:Math.sqrt(Iy/A), J:2*J1, Cw:0, x0:xg - t/2};
+  // braço = distância do eixo y ao centro de cada cantoneira; x0 = do centro da seção ao de cisalhamento.
+  // Formando U, x0 é o do U de mesma espessura e C_w = 0: menor resistência à torção que a real.
+  const emU = dupla === "U", bw = b-t/2, hw = 2*b + vao2L/10 - t;
+  const A = 2*A1, braco = emU ? b + vao2L/20 - xg : xg + vao2L/20, Iy = 2*(I1 + A1*braco**2);
+  const x0 = xg - t/2 + (emU ? 3*bw*bw/(6*bw + hw) : 0);
+  return {...base, aberto:"2L", emU, bitola:`2L${emU ? " em U" : ""} ${rotuloMm(bmm)} x ${rotuloMm(tmm)}`, massa:A*0.785, bf:2*bmm+vao2L, A, Ix:2*I1, Iy, ry:Math.sqrt(Iy/A), J:2*J1, Cw:0, x0};
 }
 // chapa (barra chata) em pé no plano da treliça: d = largura, t = espessura
 function chapa(bmm, tmm){
@@ -63,7 +68,8 @@ function chapa(bmm, tmm){
 const CHAPAS = [25.4,31.75,38.1,50.8,63.5,76.2,88.9,101.6,127,152.4].flatMap(b=>
   [4.76,6.35,7.94,9.53,12.7,15.87,19.05,22.22,25.4].filter(t=> t <= b/2).map(t=>chapa(b, t)));
 const PERFIS_U = U_RAW.map(perfilU);
-const CANTONEIRAS = [false, true].map(dupla=> L_RAW.flatMap(([b,ts])=> ts.map(t=>cantoneira(b, t, dupla))));
+const gerarCantoneiras = ()=> [false, "T", "U"].map(dupla=> L_RAW.flatMap(([b,ts])=> ts.map(t=>cantoneira(b, t, dupla))));
+let CANTONEIRAS = gerarCantoneiras();
 
 let acoAberto = "A36";
 function definirAcoAberto(codigo){
@@ -71,9 +77,15 @@ function definirAcoAberto(codigo){
   [...PERFIS_U, ...CANTONEIRAS.flat(), ...CHAPAS].forEach(p=>{ p.fy = ACOS_ABERTO[codigo].fy; p.fu = ACOS_ABERTO[codigo].fu; });
 }
 definirAcoAberto("A36");
+function definirVao2L(mm){
+  vao2L = Math.min(200, Math.max(0, mm || 0));
+  CANTONEIRAS = gerarCantoneiras();
+  definirAcoAberto(acoAberto);
+}
 
 FAMILIAS.U = {nome:"perfis U laminados", fonte:"perfis U da NBR 15980 (série em polegadas, ASTM A6)", lista:()=>PERFIS_U};
 FAMILIAS.L = {nome:"cantoneiras simples", fonte:"cantoneiras calculadas pela geometria, sem os raios de laminação", lista:()=>CANTONEIRAS[0]};
+FAMILIAS["2LU"] = {nome:"cantoneiras duplas formando U", fonte:FAMILIAS.L.fonte, lista:()=>CANTONEIRAS[2]};
 FAMILIAS["2L"] = {nome:"cantoneiras duplas", fonte:FAMILIAS.L.fonte, lista:()=>CANTONEIRAS[1]};
 
 FAMILIAS.Ch = {nome:"chapas", fonte:"chapas (barras chatas) calculadas pela geometria", lista:()=>CHAPAS};
@@ -142,12 +154,13 @@ function passosNeAberto(p, nc){
     f:"N_ft = (N_s + N_ez)/(2H)·[1 − √(1 − 4·N_s·N_ez·H/(N_s + N_ez)²)]",
     s:`H = 1 − (x_0/r_0)² = ${fmt(d.H,3)}`,
     r:`N_ex = ${n2(d.Nex)} tf     N_ey = ${n2(d.Ney)} tf     N_ft = ${n2(d.Nft)} tf`,
-    n:`N_s = ${d.tipo === "U" ? "N_ex" : "N_ey"}, do eixo de simetria. NBR 8800:2008, Anexo E.` + (d.tipo === "2L" ? ` Cantoneiras afastadas ${VAO_2L} mm e presas entre si por espaçadores.` : "")}];
+    n:`N_s = ${d.tipo === "U" ? "N_ex" : "N_ey"}, do eixo de simetria. NBR 8800:2008, Anexo E.` + (d.tipo === "2L" ? ` Cantoneiras afastadas ${fmt(vao2L,0)} mm e presas entre si por ${p.emU ? "travessas" : "espaçadores"}.` : "")}];
 }
 
 /* ---------------- desenho da seção ---------------- */
-// giro: "baixo" ou "cima" = U deitado, com a abertura para esse lado
+// giro: "baixo" ou "cima" = U deitado, com a abertura para esse lado; "vira" = cantoneiras em U abertas para baixo
 function buildAbertoSvg(p, giro){
+  const vira = giro === "vira"; if(vira) giro = "";
   const dupla = p.aberto === "2L", u = p.aberto === "U", ch = p.aberto === "Ch";
   const lar = giro ? p.d : p.bf, alt = giro ? p.bf : p.d, k = 190/Math.max(lar, alt), L = lar*k, H = alt*k, x0 = 70, y0 = 26;
   const cam = pts=> `<path class="ps-steel" d="M${pts.map(([x,y])=>`${(x0+x*k).toFixed(1)},${(y0+y*k).toFixed(1)}`).join(" L")} Z"/>`;
@@ -161,17 +174,20 @@ function buildAbertoSvg(p, giro){
     s += cam([[0,0],[p.t,0],[p.t,p.d],[0,p.d]]); cx = p.t/2; cy = p.d/2;
   } else {
     const b = p.d, t = p.t, g = p.xg*10, aba = [[0,0],[t,0],[t,b-t],[b,b-t],[b,b],[0,b]];
-    if(dupla){ s += cam(aba.map(([x,y])=>[b-x,y])) + cam(aba.map(([x,y])=>[b+VAO_2L+x,y])); cx = b+VAO_2L/2; }
+    if(p.emU){
+      const v = pts=> vira ? pts.map(([x,y])=>[x,b-y]) : pts;
+      s += cam(v(aba)) + cam(v(aba.map(([x,y])=>[p.bf-x,y]))); cx = p.bf/2;
+    } else if(dupla){ s += cam(aba.map(([x,y])=>[b-x,y])) + cam(aba.map(([x,y])=>[b+vao2L+x,y])); cx = b+vao2L/2; }
     else { s += cam(aba); cx = g; }
-    cy = b-g;
+    cy = vira ? g : b-g;
   }
   const X = x0+cx*k, Y = y0+cy*k, [hor, ver] = giro ? ["Y","X"] : ["X","Y"];
   s += `<line class="ps-axis" x1="${x0-14}" y1="${Y}" x2="${x0+L+14}" y2="${Y}" stroke-dasharray="5,3"/><line class="ps-axis" x1="${X}" y1="${y0-10}" x2="${X}" y2="${y0+H+8}" stroke-dasharray="5,3"/>`;
   s += `<text class="ps-axis-label" x="${x0-18}" y="${Y+4}" text-anchor="end">${hor}</text><text class="ps-axis-label" x="${X}" y="${y0-13}" text-anchor="middle">${ver}</text>`;
   const mm = v=> rotuloMm(+v.toFixed(1));
   s += dimV(x0+L+42, y0, y0+H, `${u ? (giro ? "bf" : "d") : "b"} = ${mm(alt)} mm`);
-  s += dimH(y0+H+26, x0, x0+L, u ? `${giro ? "d" : "bf"} = ${mm(lar)} mm` : dupla ? `afastadas ${VAO_2L} mm` : ch ? "" : `b = ${mm(lar)} mm`);
-  const esp = u ? `tw = ${mm(p.tw)} · tf = ${mm(p.tf)}` : `t = ${rotuloMm(p.t)}`;
+  s += dimH(y0+H+26, x0, x0+L, u ? `${giro ? "d" : "bf"} = ${mm(lar)} mm` : dupla ? `largura = ${mm(lar)} mm` : ch ? "" : `b = ${mm(lar)} mm`);
+  const esp = u ? `tw = ${mm(p.tw)} · tf = ${mm(p.tf)}` : `t = ${rotuloMm(p.t)}${dupla ? ` · vão de ${mm(vao2L)} mm` : ""}`;
   s += `<text class="ps-dim-label" x="${x0+L/2}" y="${y0+H+50}" text-anchor="middle">${esp}</text>`;
   return `<svg viewBox="0 0 ${L+140} ${H+84}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Seção do perfil ${p.bitola}${giro ? ", deitado" : ""}, medidas em mm">${s}</svg>`;
 }
