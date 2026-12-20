@@ -294,6 +294,8 @@ function buildTrelicaSvg(r, iCaso){
   const base = 78+altura, px = no=> X0 + g.nos[no].x*sx, py = no=> base - g.nos[no].y*sy;
   let s = `<text class="dg-label muted" x="${X0-30}" y="16" font-size="12.5">${xmlEscape(`${iCaso+1}. ${caso.c.nome}`)}</text>`;
   s += `<text class="dg-label muted" x="${X0+larg+30}" y="16" text-anchor="end" font-size="12.5">${caso.c.tipo === "ELU" ? "valores de cálculo" : "valores de serviço"}</text>`;
+  const cotas = cotasDaTrelica(r, {X0, X1:X0+larg, base, px, py, yVao:base+(porBaixo ? 64 : 42)+22});
+  s += cotas.svg;
   g.barras.forEach((b,i)=>{
     const n = Ns ? Ns[i] : 0, zero = Math.abs(n) < 1e-4;
     const cl = zero ? "dg-dim" : n > 0 ? "dg-moment-line" : "dg-shear-line";
@@ -306,7 +308,7 @@ function buildTrelicaSvg(r, iCaso){
     const x = px(no), y1 = porBaixo ? py(no)+11 : py(no)-32, y2 = porBaixo ? py(no)+32 : py(no)-6;
     const yp = P > 0 ? y2 : y1, d = P > 0 ? -7 : 7;
     s += `<line class="dg-load" x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke-width="1.8"/><path class="dg-load" d="M${x-3.5},${yp+d} L${x},${yp} L${x+3.5},${yp+d} Z"/>`;
-    if(comRotulo) s += `<text class="dg-label accent" x="${x}" y="${porBaixo ? y2+13 : y1-4}" text-anchor="middle" font-size="11.5">${fmt(Math.abs(P)*KN_PER_TF,1)}</text>`;
+    if(comRotulo) s += `<text class="dg-label dg-halo accent" x="${x}" y="${porBaixo ? y2+13 : y1-4}" text-anchor="middle" font-size="11.5">${fmt(Math.abs(P)*KN_PER_TF,1)}</text>`;
   });
   g.nos.forEach((_,no)=>{ s += `<circle class="dg-support" cx="${px(no)}" cy="${py(no)}" r="3" stroke-width="1.2"/>`; });
   // treliça e cargas simétricas: basta rotular a metade esquerda
@@ -326,14 +328,45 @@ function buildTrelicaSvg(r, iCaso){
     s += `<path class="dg-support" d="M${x-10},${base+24} L${x+10},${base+24} L${x},${base+9} Z" stroke-width="1.4"/>`;
     if(Ns) s += `<text class="dg-label good" x="${x}" y="${yr}" text-anchor="middle" font-size="12">R = ${fmtNeg(R*KN_PER_TF,1)}</text>`;
   });
-  const yl = yr+32;
+  const yl = yr+50;
   s += `<text class="dg-label accent" x="${X0-30}" y="${yl}" font-size="12">+ tração</text><text class="dg-label oxide" x="${X0+60}" y="${yl}" font-size="12">− compressão</text>`;
   s += `<text class="dg-label muted" x="${X0+larg+30}" y="${yl}" text-anchor="end" font-size="12">valores em kN${foraEscala ? " · altura fora de escala" : ""}</text>`;
   // de onde sai a carga desenhada: coeficiente da combinação × valor digitado
   const [rot, soma] = contaDaCarga(ent, caso.c);
   s += `<text class="dg-label muted" x="${X0-30}" y="${yl+26}" font-size="12">${rot}</text><text class="dg-label accent" x="${X0-30}" y="${yl+44}" font-size="12">${soma}</text>`;
-  const desc = `Treliça de ${fmt(g.L,2)} m com ${g.N} painéis na combinação ${xmlEscape(caso.c.nome)}, com o esforço em cada barra. ${rot} ${soma}. Os valores estão na tabela de esforços do memorial.`;
-  return `<svg viewBox="0 0 640 ${yl+56}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
+  const desc = `Treliça com ${cotas.texto}, na combinação ${xmlEscape(caso.c.nome)}, com o esforço em cada barra. ${rot} ${soma}. Os valores estão na tabela de esforços do memorial.`;
+  return `<svg viewBox="0 0 ${cotas.largura} ${yl+56}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${desc}">${s}</svg>`;
+}
+
+/* Cotas com as medidas digitadas: vão e painéis embaixo, altura no apoio à esquerda, altura no meio à direita. */
+function cotasDaTrelica(r, {X0, X1, base, px, py, yVao}){
+  const {g, ent} = r, N = g.N, m = v=> `${fmt(v, Math.abs(v*100-Math.round(v*100)) > 1e-6 ? 3 : 2)} m`;
+  const iMax = ent.h.indexOf(Math.max(...ent.h)), iMeio = ent.x.findIndex(x=>Math.abs(x-g.L/2) < 1e-6);
+  const noMeio = iMeio >= 0 && (!ent.editada || ent.h[iMeio] >= ent.h[iMax]-1e-9), iC = noMeio ? iMeio : iMax;
+  const paralela = ent.h.every(h=>Math.abs(h-ent.h[0]) < 1e-9), apoiosDif = Math.abs(ent.h[0]-ent.h[N]) > 1e-9;
+  let svg = "";
+  const traco = (x1,y1,x2,y2,tr)=>{ svg += `<line class="dg-dim" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="1"${tr ? ' stroke-dasharray="2,4"' : ""}/>`; };
+  const vertical = (i, x, nome, dir)=>{
+    const topo = py(g.sup[i]), xIni = px(g.sup[i]), alt = base-topo, xt = dir > 0 ? x+14 : x-6;
+    if(alt > 0.5){
+      traco(paralela && dir > 0 ? X1+6 : xIni+dir*6, topo, x+dir*4, topo, true);
+      traco(x, topo, x, base); traco(x-4, topo+4, x+4, topo-4); traco(x-4, base+4, x+4, base-4);
+    }
+    traco(dir > 0 ? X1+12 : X0-12, base, x+dir*4, base, true);
+    // altura pequena: o texto começa na base e passa do fim da cota
+    const cabe = alt >= 100, yt = cabe ? (topo+base)/2 : base;
+    svg += `<text class="dg-label ink" transform="rotate(-90 ${xt} ${yt})" x="${xt}" y="${yt}" text-anchor="${cabe ? "middle" : "start"}" font-size="12">${nome} ${m(ent.h[i])}</text>`;
+  };
+  vertical(0, X0-26, "apoio", -1);
+  if(apoiosDif) vertical(N, X1+24, "apoio", 1);
+  vertical(iC, X1+(apoiosDif ? 50 : 24), noMeio ? "meio" : "máx.", 1);
+  const passo = ent.x[1]-ent.x[0], iguais = ent.x.every((x,i)=>Math.abs(x-i*passo) < 1e-6);
+  const vao = `vão ${m(g.L)}`, pain = `${N} painéis${iguais ? ` de ${m(passo)}` : ""}`;
+  traco(X0, yVao, X1, yVao);
+  [X0, X1].forEach(x=>{ traco(x, yVao-6, x, yVao+6); traco(x-4, yVao+4, x+4, yVao-4); });
+  svg += `<text class="dg-label ink" x="${(X0+X1)/2}" y="${yVao-7}" text-anchor="middle" font-size="12">${vao} · ${pain}</text>`;
+  const alturas = `altura ${apoiosDif ? `nos apoios ${m(ent.h[0])} e ${m(ent.h[N])}` : `no apoio ${m(ent.h[0])}`} e ${noMeio ? "no meio" : "máxima"} ${m(ent.h[iC])}`;
+  return {svg, largura: apoiosDif ? 666 : 640, texto:`${vao}, ${pain}, ${alturas}`};
 }
 
 function contaDaCarga(ent, c){
